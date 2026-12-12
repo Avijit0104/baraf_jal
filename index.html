@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1230">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Chiclet">
+<meta name="description" content="Chiclet - the village catching game, in 3D, for 4 to 8 players on their phones.">
+<title>Chiclet</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<!-- everything lives in #app, so the whole game can be shown sideways on an upright phone (js/orient.js) -->
+<div id="app">
+<canvas id="c"></canvas>
+<div id="touch"></div>
+
+<!-- loading -->
+<div id="loading" class="screen show">
+  <div class="logo">Chiclet</div>
+  <div class="bar"><i id="loadbar"></i></div>
+  <p id="loadtxt">Getting the kids ready…</p>
+  <p class="credit">Created by Avijit Bose</p>
+</div>
+
+<!-- landing: the first tap goes full screen and sideways where the phone allows it -->
+<div id="title" class="screen">
+  <div class="ttop">
+    <div class="logo">Chiclet</div>
+    <p class="tag">The village catching game, in 3D. Don't be the Chiclet!</p>
+  </div>
+  <div class="tbottom">
+    <button id="tplay" class="btn huge">TAP TO PLAY</button>
+    <p id="thint" class="hint hide"></p>
+    <p class="credit">Created by Avijit Bose</p>
+  </div>
+</div>
+
+<!-- main menu: logo and settings on top, the kids in the middle, your kid and the play buttons below -->
+<div id="menu" class="screen">
+  <div class="mtop">
+    <div class="brand">
+      <div class="logo">Chiclet</div>
+      <p class="tag">The village catching game. Don't be the Chiclet!</p>
+      <p class="credit mcredit">Created by Avijit Bose</p>
+    </div>
+    <div class="tools">
+      <button id="howbtn" class="pill">How to play</button>
+      <button id="mute" class="pill">Sound: on</button>
+      <button id="qual" class="pill">Graphics: auto</button>
+      <button id="fsmenu" class="pill fsbtn"><svg class="fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Full screen</span></button>
+    </div>
+  </div>
+  <div class="mbottom">
+    <div class="card">
+      <label class="fld">Your name <input id="name" maxlength="14" autocomplete="off" placeholder="Your name"></label>
+      <div class="picker">
+        <button id="prevc" class="round">‹</button>
+        <div><b id="cname">Bablu</b><small>Your kid</small></div>
+        <button id="nextc" class="round">›</button>
+      </div>
+    </div>
+    <div class="card">
+      <button id="solo" class="btn big">Play with bots</button>
+      <div class="row">
+        <button id="create" class="btn">Create room</button>
+        <button id="joinbtn" class="btn ghost">Join room</button>
+      </div>
+      <div id="joinrow" class="row hide">
+        <input id="code" maxlength="4" placeholder="CODE" autocomplete="off">
+        <button id="join" class="btn">Join</button>
+      </div>
+      <p id="menumsg" class="msg"></p>
+    </div>
+  </div>
+</div>
+
+<!-- solo settings + room lobby share this panel -->
+<div id="lobby" class="screen">
+  <div class="panel">
+    <div id="roomhead"><small>Room code</small><div id="roomcode">----</div>
+      <button id="share" class="btn small ghost">Share invite</button></div>
+    <h2 id="lobbytitle">Play with bots</h2>
+    <ul id="plist"></ul>
+    <div id="settings"></div>
+    <div class="picker small">
+      <button id="lprevc" class="round">‹</button><div><b id="lcname">Bablu</b><small>Your kid</small></div><button id="lnextc" class="round">›</button>
+    </div>
+    <button id="start" class="btn big">Start</button>
+    <p id="waithost" class="msg hide">Waiting for the host to start…</p>
+    <button id="leave" class="link">Back</button>
+    <p class="credit">Created by Avijit Bose</p>
+  </div>
+</div>
+
+<!-- in game -->
+<div id="hud" class="hide">
+  <div id="top">
+    <div id="clock">5:00</div>
+    <div id="sub"></div>
+  </div>
+  <div id="board"></div>
+  <canvas id="mini" width="120" height="92"></canvas>
+  <div id="banner"></div>
+  <div id="feed"></div>
+  <div id="arrow"><i></i><span></span></div>
+  <div id="stickbase"><div id="knob"></div></div>
+  <div id="btns">
+    <button id="bcall" class="gbtn call hide">CALL<br>CHICLET!</button>
+    <button id="bhide" class="gbtn hide"><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg><span>HIDE</span></button>
+    <button id="bdash" class="gbtn hide"><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg><span>DASH</span></button>
+    <button id="bsprint" class="gbtn sprint"><svg class="ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg><span>RUN</span></button>
+  </div>
+  <button id="menubtn" class="round tiny">II</button>
+  <button id="fsbtn" class="round tiny fsbtn" aria-label="Full screen"><svg class="fsicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  <div id="fps" class="hide"></div>
+  <p class="credit hudcredit">Created by Avijit Bose</p>
+</div>
+
+<!-- pause -->
+<div id="pause" class="screen">
+  <div class="panel">
+    <h2>Paused</h2>
+    <p class="msg">The match keeps running.</p>
+    <button id="resume" class="btn big">Back to the game</button>
+    <button id="pmute" class="btn ghost">Sound: on</button>
+    <button id="pfs" class="btn ghost fsbtn"><span>Full screen</span></button>
+    <button id="quit" class="btn ghost">Leave match</button>
+    <p class="credit">Created by Avijit Bose</p>
+  </div>
+</div>
+
+<!-- results -->
+<div id="result" class="screen">
+  <div class="panel wide">
+    <h2 id="restitle">Match over</h2>
+    <div id="titles"></div>
+    <table id="restable"></table>
+    <p class="msg small">Score = bonus points − 1 for every 2 s you were the Chiclet.</p>
+    <div class="row">
+      <button id="again" class="btn big">Play again</button>
+      <button id="tomenu" class="btn ghost">Menu</button>
+    </div>
+    <p class="credit">Created by Avijit Bose</p>
+  </div>
+</div>
+
+<!-- how to play -->
+<div id="how" class="screen">
+  <div class="panel wide scroll">
+    <h2>How to play</h2>
+    <ol class="how">
+      <li><b>One kid is the Chiclet</b> (glowing red). Everyone else runs away.</li>
+      <li><b>Touch someone</b> and they become the next Chiclet. The new Chiclet counts for 2 seconds, and can't catch the kid who caught them for 3 seconds.</li>
+      <li><b>RUN</b> sprints while your bar lasts. The Chiclet also has a short <b>DASH</b>.</li>
+      <li><b>HIDE</b> in a haystack for up to 8 seconds. Careful: if the Chiclet stands next to your haystack for a second, you're found and caught. The hay rustles while someone is inside.</li>
+      <li>If the Chiclet catches nobody for a while (60 s by default), the <b>CALL CHICLET!</b> button appears. When the Chiclet calls, it flips: everyone must run and <b>touch the Chiclet</b> within 15 s while the Chiclet runs away. The last one to touch (or anyone who never does) becomes the next Chiclet.</li>
+    </ol>
+    <h3>Points</h3>
+    <ul class="how">
+      <li>Catch someone: <b>+3</b></li>
+      <li>First to touch the Chiclet after a call: <b>+2</b></li>
+      <li>Chiclet during a call: <b>+1</b> for every second</li>
+      <li>At the end: <b>−1 for every 2 seconds</b> you were the Chiclet. Least Chiclet time wins most matches.</li>
+    </ul>
+    <h3>Controls</h3>
+    <p>Phone: hold it sideways. Left thumb moves, right thumb drags to look, buttons on the right. Computer: WASD or arrows, mouse drag to look, Shift run, Space dash, E hide, C call.</p>
+    <button id="howclose" class="btn big">Got it</button>
+    <p class="credit">Created by Avijit Bose</p>
+  </div>
+</div>
+
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

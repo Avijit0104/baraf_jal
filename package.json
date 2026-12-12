@@ -1,0 +1,14 @@
+{
+  "name": "chiclet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chiclet - 3D multiplayer village tag game for phones",
+  "scripts": {
+    "start": "node server/server.js",
+    "simtest": "node tools/simtest.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

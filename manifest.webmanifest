@@ -1,0 +1,11 @@
+{
+  "name": "Chiclet",
+  "short_name": "Chiclet",
+  "description": "The village catching game, in 3D, for 4 to 8 players.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b1230",
+  "theme_color": "#1b1230",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

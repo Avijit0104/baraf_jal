@@ -1,0 +1,9 @@
+node_modules/
+# editor & OS
+.claude/
+.vscode/
+.DS_Store
+Thumbs.db
+# intermediate Blender output (rebuild with tools/blender/build_kids.py, then tools/compress_models.sh)
+models_src/
+.wrangler/

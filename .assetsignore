@@ -1,0 +1,14 @@
+node_modules
+models_src
+tools
+server
+.git
+.claude
+*.md
+package.json
+package-lock.json
+wrangler.jsonc
+worker.mjs
+.assetsignore
+.gitignore
+.wrangler
