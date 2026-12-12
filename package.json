@@ -6,7 +6,8 @@
   "description": "Baraf Jal - 3D multiplayer freeze tag for phones",
   "scripts": {
     "start": "node server/server.js",
-    "simtest": "node tools/simtest.js"
+    "simtest": "node tools/simtest.js",
+    "test": "node --test tools/rules.test.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

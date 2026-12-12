@@ -32,7 +32,12 @@
 <div id="title" class="screen">
   <div class="ttop">
     <div class="logo">Baraf Jal</div>
-    <p class="tag">Freeze tag in the village. Baraf! Jal! Don't get frozen three times.</p>
+    <p class="tag">Freeze tag in the village, for 4 to 8 friends</p>
+    <div class="steps">
+      <div><b>Baraf!</b><span>The hunter's touch<br>turns you to ice</span></div>
+      <div><b>Jal!</b><span>Stand by a frozen friend<br>to melt them</span></div>
+      <div><b>3 strikes</b><span>Frozen 3 times? You're out,<br>and you hunt next round</span></div>
+    </div>
   </div>
   <div class="tbottom">
     <button id="tplay" class="btn huge">TAP TO PLAY</button>
@@ -67,13 +72,10 @@
     </div>
     <div class="card">
       <button id="solo" class="btn big">Play with bots</button>
-      <div class="row">
-        <button id="create" class="btn">Create room</button>
-        <button id="joinbtn" class="btn ghost">Join room</button>
-      </div>
-      <div id="joinrow" class="row hide">
-        <input id="code" maxlength="4" placeholder="CODE" autocomplete="off">
-        <button id="join" class="btn">Join</button>
+      <button id="create" class="btn">Create a room for friends</button>
+      <div id="joinrow" class="row join">
+        <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Room code">
+        <button id="join" class="btn ghost">Join room</button>
       </div>
       <p id="menumsg" class="msg"></p>
     </div>
@@ -101,12 +103,13 @@
 <!-- in game -->
 <div id="hud" class="hide">
   <div id="top">
-    <div id="clock">5:00</div>
+    <div id="rnd"></div>
+    <div id="clock">3:00</div>
     <div id="sub"></div>
     <div id="mine" class="hide"></div>
   </div>
   <div id="board"></div>
-  <canvas id="mini" width="120" height="92"></canvas>
+  <canvas id="mini" width="336" height="256"></canvas>
   <div id="banner"></div>
   <div id="feed"></div>
   <div id="arrow"><i></i><span></span></div>
@@ -140,7 +143,8 @@
     <h2 id="restitle">Match over</h2>
     <div id="titles"></div>
     <table id="restable"></table>
-    <p class="msg small">Points: +1 every 5 s on your feet, +2 for each friend you melt, hunter +1 a freeze (+3 knock-out, +3 everyone frozen), −5 when you're knocked out.</p>
+    <p id="reswins" class="msg"></p>
+    <p class="msg small">Points: +1 every 10 s on your feet, +3 for each friend you melt, +5 for lasting a round. Hunter: +1 a freeze, +10 for freezing everyone.</p>
     <div class="row">
       <button id="again" class="btn big">Play again</button>
       <button id="tomenu" class="btn ghost">Menu</button>
@@ -154,23 +158,23 @@
   <div class="panel wide scroll">
     <h2>How to play</h2>
     <ol class="how">
-      <li><b>One kid is the hunter</b> (glowing red, red ring). The hunter counts, then everyone else runs.</li>
+      <li><b>Rounds.</b> A match is 5 rounds (you can pick 3, 5 or 7) of up to 3 minutes. Before each round: 3-2-1, then the hunter (glowing red, red ring) counts 3 seconds while everyone else runs.</li>
       <li><b>Baraf!</b> When the hunter touches you, you turn to ice and can't move.</li>
-      <li><b>Jal!</b> Touch a frozen friend to melt them. They're safe for 2 seconds. Ice also melts by itself after 15 seconds.</li>
-      <li><b>Frozen 3 times in one round = out.</b> The kid who is out becomes the next hunter, everyone melts, and a new round starts. Your ice dots (❄) show how many times you've been frozen this round.</li>
-      <li>If the hunter freezes <b>everyone at once</b>, or the round clock runs out, the kid frozen most this round is the next hunter.</li>
-      <li><b>RUN</b> sprints while your bar lasts. The hunter also has a short <b>DASH</b>, and needs a breath (about a second) after each freeze.</li>
+      <li><b>Jal!</b> Stand next to a frozen friend for 1.5 seconds to melt them. Their tag fills up green while you do. A melted kid gets a 3-second shield. Ice also melts by itself after 20 seconds.</li>
+      <li><b>3 strikes.</b> Frozen 3 times in one round = out. You watch as a ghost until the round ends, and the first kid out is the next round's hunter.</li>
+      <li><b>Who wins the round:</b> the hunter, by freezing everyone at once. The runners, by lasting until the clock runs out. The hunter gets a little faster as the round goes on, so the end gets tense.</li>
+      <li><b>RUN</b> sprints while your bar lasts (everyone has the same sprint). The hunter needs about a second after each freeze before the next.</li>
     </ol>
     <h3>Points</h3>
     <ul class="how">
-      <li>On your feet (not frozen, not the hunter): <b>+1 every 5 seconds</b></li>
-      <li>Melt a frozen friend: <b>+2</b></li>
-      <li>Hunter: <b>+1</b> for each freeze, <b>+3</b> more for a knock-out, <b>+3</b> if everyone is frozen at once</li>
-      <li>Knocked out (frozen 3 times in a round): <b>−5</b></li>
-      <li>Most points at the end wins. Being the hunter earns little, so don't get knocked out!</li>
+      <li>On your feet (not frozen, not out, not the hunter): <b>+1 every 10 seconds</b></li>
+      <li>Melt a frozen friend: <b>+3</b></li>
+      <li>Still on your feet when the round clock runs out: <b>+5</b></li>
+      <li>Hunter: <b>+1</b> for each freeze, <b>+10</b> for freezing everyone</li>
+      <li>Most points after the last round wins.</li>
     </ul>
     <h3>Controls</h3>
-    <p>Phone: hold it sideways. Left thumb moves, right thumb drags to look, buttons on the right. Computer: WASD or arrows, mouse drag to look, Shift run, Space dash.</p>
+    <p>Phone: hold it sideways. Left thumb moves, right thumb drags to look, buttons on the right. Computer: WASD or arrows, mouse drag to look, Shift to run.</p>
     <button id="howclose" class="btn big">Got it</button>
     <p class="credit">Created by Avijit Bose</p>
   </div>

@@ -61,7 +61,7 @@ let game = null, conn = null, myId = 0, lobby = null, solo = false, showcase = n
 let myChar = store.get('char', 0), myName = store.get('name', '');
 $('name').value = myName;
 const params = new URLSearchParams(location.search);
-if (params.get('room')) { $('code').value = params.get('room').toUpperCase().slice(0, 4); $('joinrow').classList.remove('hide'); }
+if (params.get('room')) $('code').value = params.get('room').toUpperCase().slice(0, 4);
 const showFps = params.has('fps');
 
 // ------------------------------------------------------------------ showcase (menu background)
@@ -142,8 +142,8 @@ function setChar(i) {
 $('prevc').onclick = () => setChar(myChar - 1); $('nextc').onclick = () => setChar(myChar + 1);
 $('lprevc').onclick = () => setChar(myChar - 1); $('lnextc').onclick = () => setChar(myChar + 1);
 $('name').oninput = () => { myName = $('name').value.trim(); store.set('name', myName); };
-$('joinbtn').onclick = () => { $('joinrow').classList.toggle('hide'); $('code').focus(); };
 $('code').oninput = () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z]/g, ''); };
+$('code').onkeydown = (e) => { if (e.key === 'Enter') $('join').onclick(); };
 $('howbtn').onclick = () => show('how');
 $('howclose').onclick = () => show(game ? 'none' : conn ? 'lobby' : 'menu');
 const muteLbl = () => { const t = 'Sound: ' + (sfx.muted ? 'off' : 'on'); $('mute').textContent = t; $('pmute').textContent = t; };
@@ -213,7 +213,7 @@ function renderLobby() {
   const items = m.players.map((p) => `<li><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}</span><em>${CAST[p.char].name}${p.id === m.host ? ' · host' : ''}</em></li>`);
   for (let i = m.players.length; i < want; i++) items.push('<li><span>Bot</span><em>fills the seat</em></li>');
   $('plist').innerHTML = items.join('');
-  const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ matchTime: 'Match time', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
+  const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ rounds: 'Rounds', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
     <select data-k="${k}" ${host ? '' : 'disabled'}>${s.options.map((o) => `<option value="${o}" ${o === m.s[k] ? 'selected' : ''}>${s.label(o)}</option>`).join('')}</select></label>`).join('');
   $('settings').innerHTML = sel;
   for (const el of $('settings').querySelectorAll('select')) el.onchange = () => {
@@ -250,6 +250,7 @@ function showResults(r) {
   $('restable').innerHTML = '<tr><th>#</th><th>Kid</th><th>Frozen</th><th>Melted</th><th>Froze</th><th>Hunter</th><th>Points</th></tr>' + rows.join('');
   const me = r.list.findIndex((p) => p.id === myId);
   $('restitle').textContent = me === 0 ? 'You win!' : me > 0 ? `You came ${me + 1}${['st', 'nd', 'rd'][me] || 'th'}` : 'Match over';
+  $('reswins').textContent = r.wins ? `Rounds won: runners ${r.wins.runners}, hunters ${r.wins.hunter}` : '';
   $('titles').innerHTML = r.titles.map((t) => { const p = r.list.find((x) => x.id === t.id); return `<div><b>${t.title}</b>${esc(p ? p.name : '')} · ${t.why}</div>`; }).join('');
   const host = lobby && lobby.host === myId;
   $('again').classList.toggle('hide', !host);

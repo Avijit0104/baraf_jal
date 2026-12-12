@@ -295,6 +295,14 @@ export class Kid {
     this.mat.userData.u.glowAmt.value = this.glow * (0.75 + 0.25 * Math.sin((s.t || 0) * 6));
   }
 
+  // out for the rest of the round: a see-through ghost (no outline, no shadow)
+  setGhost(on) {
+    this.mat.transparent = on; this.mat.opacity = on ? 0.38 : 1; this.mat.depthWrite = !on; this.mat.needsUpdate = true;
+    if (this.outline) this.outline.visible = !on && this.outlineOn !== false;
+    this.shadow.visible = !on;
+    this.mesh.renderOrder = on ? 4 : 0;
+  }
+
   headWorld(out) { return this.headBone ? this.headBone.getWorldPosition(out) : out.copy(this.group.position).setY(this.height); }
 
   dispose() {

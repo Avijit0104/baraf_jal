@@ -21,20 +21,24 @@ function labelSprite() {
   s.userData = { c, t, key: '' };
   return s;
 }
-function drawLabel(s, name, mode, extra, n) {
-  const key = name + '|' + mode + '|' + extra + '|' + n;
+function drawLabel(s, name, mode, extra, n, prog = 0) {
+  const key = name + '|' + mode + '|' + extra + '|' + n + '|' + prog;
   if (s.userData.key === key) return;
   s.userData.key = key;
   const { c, t } = s.userData, x = c.getContext('2d');
   x.clearRect(0, 0, 256, 96);
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  if (mode === 'hunt' || mode === 'ice') {
-    x.fillStyle = mode === 'hunt' ? '#e63946' : '#3a9bdc'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
+  if (mode === 'hunt' || mode === 'ice' || mode === 'out') {
+    x.fillStyle = mode === 'hunt' ? '#e63946' : mode === 'ice' ? '#2f7fb8' : '#555b66'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
+    if (prog > 0) { // a friend is melting them: the pill fills up
+      x.save(); roundRect(x, 38, 4, 180, 38, 14); x.clip();
+      x.fillStyle = '#7fe0a0'; x.fillRect(38, 4, 180 * prog / 10, 38); x.restore();
+    }
     x.fillStyle = '#fff'; x.font = 'bold 26px Trebuchet MS, sans-serif'; x.fillText(extra, 128, 24);
   }
   x.font = 'bold 28px Trebuchet MS, sans-serif';
   x.lineWidth = 6; x.strokeStyle = '#000a';
-  const col = mode === 'me' ? '#ffd23f' : mode === 'hunt' ? '#ffb4a8' : mode === 'ice' ? '#bfe8ff' : '#ffffff';
+  const col = mode === 'me' ? '#ffd23f' : mode === 'hunt' ? '#ffb4a8' : mode === 'ice' ? '#bfe8ff' : mode === 'out' ? '#b8bcc6' : '#ffffff';
   x.strokeText(name, 128, 66); x.fillStyle = col; x.fillText(name, 128, 66);
   // freezes this round: three little ice dots under the name
   if (mode !== 'hunt') for (let i = 0; i < C.OUT_AT; i++) {
@@ -102,15 +106,15 @@ export class Game {
     const ice = iceBlock();
     ice.scale.set(0.62, kid.height * 0.56, 0.62); ice.position.y = kid.height * 0.5; ice.visible = false;
     kid.group.add(ice);
-    this.ents.set(p.id, { id: p.id, name: p.name, char: p.char, kid, label, ice, iceK: 0, buf: [], x: 0, z: 0, ry: 0, sp: 0, f: 0, stam: 100, n: 0, iceT: 0, countT: 0, seen: false });
+    this.ents.set(p.id, { id: p.id, name: p.name, char: p.char, kid, label, ice, iceK: 0, buf: [], x: 0, z: 0, ry: 0, sp: 0, f: 0, stam: 100, n: 0, iceT: 0, countT: 0, rescueT: 0, ghost: false, seen: false });
   }
 
-  setOutline(on) { for (const e of this.ents.values()) if (e.kid.outline) e.kid.outline.visible = on; }
+  setOutline(on) { for (const e of this.ents.values()) if (e.kid.outline) { e.kid.outlineOn = on; e.kid.outline.visible = on && !e.ghost; } }
 
   // ------------------------------------------------------------------ messages
   onMessage(m) {
     if (m.t === 's') this.onSnap(m);
-    else if (m.t === 'tp') { this.me.x = m.x; this.me.z = m.z; if (isFinite(m.ry)) this.me.ry = m.ry; this.me.dashT = 0; }
+    else if (m.t === 'tp') { this.me.x = m.x; this.me.z = m.z; if (isFinite(m.ry)) this.me.ry = m.ry; this.me.dashT = 0; if (m.r) this.input.yaw = this.me.ry + Math.PI; } // r: a new round (face the middle)
     else if (m.t === 'start') { for (const p of m.players) this.addEnt(p); }
   }
 
@@ -120,21 +124,26 @@ export class Game {
     this.phase = m.ph;
     this.snap = m;
     for (const a of m.p) {
-      const [id, x, z, ry, sp, f, stam, dcd, n, it, ct] = a;
+      const [id, x, z, ry, sp, f, stam, dcd, n, it, ct, rt] = a;
       const e = this.ents.get(id);
       if (!e) continue;
-      e.f = f; e.stam = stam; e.dashCd = dcd / 10; e.n = n; e.iceT = it / 10; e.countT = ct / 10;
+      e.f = f; e.stam = stam; e.dashCd = dcd / 10; e.n = n; e.iceT = it / 10; e.countT = ct / 10; e.rescueT = rt / 10;
       e.buf.push({ t: now, x: x / 100, z: z / 100, ry: ry / 100, sp: sp / 10 });
       if (e.buf.length > 8) e.buf.shift();
       if (!e.seen) { e.seen = true; e.x = x / 100; e.z = z / 100; e.ry = ry / 100; if (id === this.myId) { this.me.x = e.x; this.me.z = e.z; this.me.ry = e.ry; this.input.yaw = e.ry + Math.PI; } }
     }
+    this.boost = (m.hb || 1000) / 1000;
     if (m.s) for (const [id, pts, frozen, freezes, thaws] of m.s) this.scores.set(id, { pts, frozen, freezes, thaws });
     if (m.ev) for (const ev of m.ev) this.onEvent(ev);
-    if (prevPhase !== PHASE.PLAY && m.ph === PHASE.PLAY && prevPhase !== PHASE.LOBBY) { if (prevPhase === PHASE.COUNT) this.banner('GO!', '', 0.9); sfx.go(); }
+    if (prevPhase === PHASE.COUNT && m.ph === PHASE.PLAY) { this.banner('GO!', '', 0.9); sfx.go(); }
     if (m.ph === PHASE.COUNT) {
       const s = Math.ceil(m.pt / 10);
-      if (s !== this.lastCount && s > 0) { this.lastCount = s; sfx.tick(); }
-    }
+      if (s !== this.lastCount && s > 0) {
+        this.lastCount = s; sfx.tick();
+        const h = this.ents.get(this.hunterId());
+        this.banner(String(s), (h && h.id === this.myId ? 'You are the hunter' : (h ? h.name + ' is the hunter' : '')) + ` · Round ${m.rd} of ${m.of}`, 1.05);
+      }
+    } else this.lastCount = 0;
   }
 
   name(id) { const e = this.ents.get(id); return e ? (id === this.myId ? 'You' : e.name) : '?'; }
@@ -143,8 +152,9 @@ export class Game {
   onEvent(ev) {
     const me = this.myId;
     switch (ev.e) {
-      case 'start':
-        this.banner(ev.id === me ? 'You are the hunter!' : this.name(ev.id) + ' is the hunter', ev.id === me ? 'Count, then freeze everyone!' : 'Run when the count ends!', 2.6);
+      case 'round':
+        this.feed(`Round ${ev.n} of ${ev.of}: ${ev.id === me ? 'you are' : this.name(ev.id) + ' is'} the hunter`);
+        sfx.round();
         break;
       case 'freeze': {
         const A = this.ents.get(ev.a), B = this.ents.get(ev.b);
@@ -152,30 +162,31 @@ export class Game {
         if (B) this.burst(B.x, B.z, 0xbfe8ff, 1.2);
         const left = C.OUT_AT - ev.n;
         if (ev.b === me) {
-          if (!ev.out) this.banner('Baraf! Frozen!', `Wait for a friend to touch you · ${left} more and you're out`, 2.2);
-          sfx.freeze(true); buzz([60, 40, 120]); this.shake = 0.4;
-        } else if (ev.a === me) { if (!ev.out) this.banner('Baraf! ' + this.name(ev.b) + ' frozen', '+' + C.PTS_FREEZE + (ev.n === 2 ? ' · one more and they\'re out!' : ''), 1.6); sfx.freeze(true); buzz(50); }
-        else { this.feed(`${this.name(ev.a)} froze ${this.name(ev.b)} (${ev.n}/${C.OUT_AT})`); if (this.near(ev.b, 16)) sfx.freeze(false); }
+          if (ev.out) { this.banner('OUT!', 'Frozen ' + C.OUT_AT + ' times · watch as a ghost till the round ends', 2.6); sfx.out(); }
+          else { this.banner('Baraf! Frozen!', `Wait for a friend to stand by you · ${left} more and you're out`, 2.2); sfx.freeze(true); }
+          buzz([60, 40, 120]); this.shake = 0.4;
+        } else if (ev.a === me) { this.banner('Baraf! ' + this.name(ev.b) + (ev.out ? ' is OUT' : ' frozen'), '+' + C.PTS_FREEZE + (ev.n === C.OUT_AT - 1 ? ' · one more and they\'re out!' : ''), 1.6); sfx.freeze(true); buzz(50); }
+        else { this.feed(ev.out ? `${this.name(ev.b)} is OUT` : `${this.name(ev.a)} froze ${this.name(ev.b)} (${ev.n}/${C.OUT_AT})`); if (this.near(ev.b, 16)) sfx.freeze(false); }
         break;
       }
       case 'thaw': {
         const B = this.ents.get(ev.b), A = this.ents.get(ev.a);
-        if (A) A.kid.play('jab', true, 1.8);
+        if (A) A.kid.play('wave', true, 1.6);
         if (B) this.burst(B.x, B.z, 0x7fd3ff, 0.9);
-        if (ev.b === me) { this.banner(ev.melt ? 'The ice melted!' : 'Jal! You\'re free', ev.melt ? 'Run!' : this.name(ev.a) + ' melted you · safe for ' + C.THAW_SAFE + ' s', 1.6); sfx.thaw(); buzz(40); }
-        else if (ev.a === me) { this.banner('Jal! ' + this.name(ev.b) + ' is free', '+' + C.PTS_THAW, 1.4); sfx.thaw(); }
+        if (ev.b === me) { this.banner(ev.melt ? 'The ice melted!' : 'Jal! You\'re free', (ev.melt ? '' : this.name(ev.a) + ' melted you · ') + 'shield for ' + C.SHIELD + ' s', 1.6); sfx.thaw(); buzz(40); }
+        else if (ev.a === me) { this.banner('Jal! ' + this.name(ev.b) + ' is free', '+' + C.PTS_RESCUE, 1.4); sfx.thaw(); }
         else { if (!ev.melt) this.feed(`${this.name(ev.a)} melted ${this.name(ev.b)}`); if (this.near(ev.b, 14)) sfx.thaw(); }
         break;
       }
-      case 'round': {
-        const to = ev.to === me ? 'You are' : this.name(ev.to) + ' is';
-        let big, small;
-        if (ev.why === 'out') { big = (ev.to === me ? 'You\'re' : this.name(ev.to) + ' is') + ' OUT!'; small = `Frozen ${C.OUT_AT} times · ${ev.to === me ? 'you are' : 'they are'} the next hunter`; }
-        else if (ev.why === 'sweep') { big = 'Everyone frozen!'; small = `${this.name(ev.from)} +${C.PTS_SWEEP} · ${to} the next hunter`; }
-        else { big = 'Round over'; small = `${to} the next hunter (frozen most this round)`; }
-        this.banner(big, small, C.ROUND_BREAK + 0.3);
-        const T = this.ents.get(ev.to); if (T) T.kid.play('hit', false, 1.1);
-        if (ev.to === me) { sfx.out(); buzz([80, 50, 160]); this.shake = 0.5; } else sfx.round();
+      case 'roundEnd': {
+        const big = ev.why === 'time' ? 'Runners win round ' + ev.n + '!' : (ev.from === me ? 'You' : this.name(ev.from)) + ' froze everyone!';
+        let small = ev.why === 'time' ? (ev.standing.includes(me) ? 'You lasted! +' + C.PTS_LAST : 'Still standing: ' + ev.standing.length) : 'Hunter +' + C.PTS_SWEEP;
+        if (!ev.last) small += ` · Next hunter: ${ev.to === me ? 'YOU' : this.name(ev.to)}`;
+        this.banner(big, small, C.ROUND_BREAK - 0.2);
+        if (ev.why === 'time') { for (const id of ev.standing) { const E = this.ents.get(id); if (E) E.kid.play('wave', true, 1); } }
+        else { const H = this.ents.get(ev.from); if (H) H.kid.play('shout', true, 1.2); }
+        if (ev.to === me && !ev.last) { buzz([80, 50, 160]); this.shake = 0.4; }
+        sfx.end();
         break;
       }
       case 'go': break;
@@ -241,7 +252,7 @@ export class Game {
         vx = ddx * C.DASH_SPEED; vz = ddz * C.DASH_SPEED;
       } else if (mv.mag > 0.05) {
         const L = Math.hypot(dx, dz) || 1;
-        const sp = maxSpeed(iAmHunter, spr, false) * (spr ? 1 : Math.max(0.35, mv.mag));
+        const sp = maxSpeed(iAmHunter, spr, false, this.boost || 1) * (spr ? 1 : Math.max(0.35, mv.mag));
         vx = (dx / L) * sp; vz = (dz / L) * sp;
       }
       const q = collide({ x: M.x + vx * dt, z: M.z + vz * dt }, this.map);
@@ -279,7 +290,8 @@ export class Game {
       const kid = e.kid;
       kid.group.position.set(e.x, 0, e.z);
       kid.group.rotation.y = e.ry;
-      const isH = !!(e.f & F.HUNT), iced = !!(e.f & F.ICE);
+      const isH = !!(e.f & F.HUNT), iced = !!(e.f & F.ICE), out = !!(e.f & F.OUT);
+      if (out !== e.ghost) { e.ghost = out; kid.setGhost(out); }
       const rank = ended ? this.rankOf(e.id) : 9;
       kid.update(dt, { speed: playing ? e.sp : 0, sprint: e.sprint, glow: isH ? 1 : 0, ice: iced ? 1 : 0, t: this.t, dance: ended && rank < 3, talk: ended && rank >= 3 });
       // the ice block pops in, and shrinks away when melted
@@ -288,12 +300,14 @@ export class Game {
       if (e.ice.visible) { const k = e.iceK * (1 + (iced ? Math.max(0, 0.15 - e.iceT) : 0)); e.ice.scale.set(0.62 * k, kid.height * 0.56 * k, 0.62 * k); e.ice.rotation.y = -e.ry; }
       // labels
       let mode = e.id === this.myId ? 'me' : 'other', extra = '';
+      let prog = 0;
       if (isH) { mode = 'hunt'; extra = e.f & F.STILL && this.phase === PHASE.PLAY ? 'COUNTING ' + Math.ceil(e.countT) : 'HUNTER'; }
-      else if (iced) { mode = 'ice'; extra = 'FROZEN ' + Math.max(0, Math.ceil(C.MELT - e.iceT)); }
-      drawLabel(e.label, e.id === this.myId ? 'You' : e.name, mode, extra, e.n);
+      else if (out) { mode = 'out'; extra = 'OUT'; }
+      else if (iced) { mode = 'ice'; prog = Math.round(Math.min(1, e.rescueT / C.RESCUE_TIME) * 10); extra = prog > 0 ? 'MELTING…' : 'FROZEN ' + Math.max(0, Math.ceil(C.MELT - e.iceT)); }
+      drawLabel(e.label, e.id === this.myId ? 'You' : e.name, mode, extra, e.n, prog);
       // no name tag right at the camera (it would fill the screen)
       const camD = Math.hypot(e.x - this.camera.position.x, e.z - this.camera.position.z);
-      e.label.visible = (e.id !== this.myId || isH || iced) && camD > 3;
+      e.label.visible = (e.id !== this.myId || isH || iced || out) && camD > 3;
     }
     this.world.update(this.t, []);
     // the hunter's ground ring
@@ -351,23 +365,31 @@ export class Game {
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.classList.remove('show'); }
     const iAmHunter = !!(myF & F.HUNT);
     const ce = this.ents.get(hunter);
-    $('clock').textContent = fmt(s.tl / 10);
     const roundLeft = Math.ceil(s.rl / 10);
+    $('clock').textContent = fmt(s.rl / 10);
+    $('clock').classList.toggle('late', this.phase === PHASE.PLAY && roundLeft <= 20);
+    $('rnd').textContent = `Round ${s.rd}/${s.of}`;
     let sub = '', hot = false;
-    if (this.phase === PHASE.COUNT) sub = 'Starting in ' + Math.ceil(s.pt / 10);
-    else if (this.phase === PHASE.BREAK) sub = 'Round ' + s.rd + ' starts in ' + Math.ceil(s.pt / 10);
+    if (this.phase === PHASE.COUNT) sub = iAmHunter ? 'You are the hunter! Count, then freeze them all' : `Get ready to run!`;
+    else if (this.phase === PHASE.BREAK) sub = s.rd >= s.of ? 'Last round over!' : 'Next round in ' + Math.ceil(s.pt / 10);
     else if (this.phase === PHASE.PLAY) {
+      const boost = Math.round(((this.boost || 1) - 1) * 100);
       if (iAmHunter) {
-        if (myF & F.STILL) sub = `Counting… ${Math.ceil(me ? me.countT : 0)} · then freeze them all!`;
-        else { sub = `Round ${s.rd} · freeze everyone! Ends in ${roundLeft} s`; hot = roundLeft <= 10; }
-      } else if (myF & F.ICE) { sub = `Frozen! Wait for a friend · melts in ${Math.max(0, Math.ceil(C.MELT - (me ? me.iceT : 0)))} s`; hot = true; }
-      else if (ce) sub = ce.f & F.STILL ? `${ce.name} is counting ${Math.ceil(ce.countT)}… RUN!` : `Round ${s.rd} · ${ce.name} is the hunter · ${roundLeft} s`;
+        if (myF & F.STILL) sub = `Counting… ${Math.ceil(me ? me.countT : 0)} · then freeze everyone!`;
+        else { sub = `Freeze everyone at once! You're ${boost}% faster now`; hot = roundLeft <= 20; }
+      } else if (myF & F.OUT) sub = 'You\'re out · a ghost until the round ends';
+      else if (myF & F.ICE) { sub = me && me.rescueT > 0 ? 'Melting… keep them next to you!' : `Frozen! A friend must stand by you · melts in ${Math.max(0, Math.ceil(C.MELT - (me ? me.iceT : 0)))} s`; hot = true; }
+      else if (ce) {
+        sub = ce.f & F.STILL ? `${ce.name} is counting ${Math.ceil(ce.countT)}… RUN!` : `Last till the clock runs out! Hunter +${boost}% speed`;
+        if (myF & F.SAFE) sub = 'Shield on: you can\'t be frozen for a moment';
+        hot = !(ce.f & F.STILL) && roundLeft <= 20;
+      }
     }
     if (this.subEl.textContent !== sub) this.subEl.textContent = sub;
     this.subEl.classList.toggle('hot', hot);
     // my freezes this round
     const mine = $('mine');
-    const showMine = me && !iAmHunter && this.phase !== PHASE.END;
+    const showMine = me && !iAmHunter && this.phase !== PHASE.END && !(myF & F.OUT);
     mine.classList.toggle('hide', !showMine);
     if (showMine) {
       const key = String(me.n);
@@ -378,16 +400,16 @@ export class Game {
     ring($('bsprint'), this.me.stam / C.STAM_MAX);
     $('bsprint').classList.toggle('on', this.input.sprint());
     const playing = this.phase === PHASE.PLAY;
-    $('bdash').classList.toggle('hide', !(iAmHunter && playing));
+    $('bdash').classList.toggle('hide', !(C.DASH_ON && iAmHunter && playing));
     ring($('bdash'), 1 - this.me.dashCd / C.DASH_CD);
     // arrow to whoever matters off screen: the hunter for runners, the nearest kid to freeze for the hunter
     let target = null;
     if (playing) {
-      if (!iAmHunter) target = ce || null;
+      if (!iAmHunter) target = myF & F.OUT ? null : ce || null;
       else {
         let bd = 1e9;
         for (const e of this.ents.values()) {
-          if (e.id === this.myId || e.f & (F.ICE | F.SAFE)) continue;
+          if (e.id === this.myId || e.f & (F.ICE | F.SAFE | F.OUT)) continue;
           const d = Math.hypot(e.x - this.me.x, e.z - this.me.z);
           if (d < bd) { bd = d; target = e; }
         }
@@ -428,12 +450,17 @@ export class Game {
   }
 
   minimap(hunter, myF) {
+    // drawn 15 times a second at double resolution (sharp, and cheap)
+    this.miniT = (this.miniT || 0) + 1;
+    if (this.miniT % 4) return;
     const cv = $('mini'), x = cv.getContext('2d');
-    const W = cv.width, H = cv.height, m = this.M;
+    x.setTransform(2, 0, 0, 2, 0, 0);
+    const W = cv.width / 2, H = cv.height / 2, m = this.M;
     const sx = (W - 8) / (m.W * 2), sz = (H - 8) / (m.D * 2);
     const P = (wx, wz) => [4 + (wx + m.W) * sx, 4 + (wz + m.D) * sz];
     x.clearRect(0, 0, W, H);
     x.fillStyle = m.night ? '#22382a' : '#6fa84a'; x.fillRect(4, 4, W - 8, H - 8);
+    x.strokeStyle = m.night ? '#8a7f55' : '#d8c47a'; x.lineWidth = 1; x.strokeRect(4, 4, W - 8, H - 8); // the fence
     for (const o of m.obstacles) {
       if (o.t === 'lamp') continue;
       const [a, b] = P(o.x, o.z);
@@ -446,10 +473,12 @@ export class Game {
     }
     for (const e of this.ents.values()) {
       const [a, b] = P(e.x, e.z);
-      const iced = e.f & F.ICE;
-      x.beginPath(); x.arc(a, b, e.id === hunter ? 4.5 : iced ? 3.6 : 3, 0, 7);
+      const iced = e.f & F.ICE, out = e.f & F.OUT;
+      x.beginPath(); x.arc(a, b, e.id === hunter ? 4.5 : iced ? 3.8 : 3, 0, 7);
+      if (out) { x.strokeStyle = '#ffffff88'; x.lineWidth = 1.5; x.stroke(); continue; }
       x.fillStyle = e.id === hunter ? '#ff3b1f' : iced ? '#7fd3ff' : e.id === this.myId ? '#ffd23f' : '#ffffff';
       x.fill();
+      if (iced) { x.strokeStyle = '#ffffff'; x.lineWidth = 1; x.stroke(); }
       if (e.id === this.myId) { x.strokeStyle = '#000'; x.lineWidth = 1.5; x.stroke(); }
     }
     // which way the camera looks

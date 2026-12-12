@@ -51,7 +51,7 @@ export function think(room, p, dt) {
   if (ai.avoidT > 0) { ai.avoidT -= dt; return { dir: ai.avoid, spr: ai.spr, speed: 1, act: null }; }
   if (ai.think > 0) return { dir: ai.dir, spr: ai.spr, speed: ai.speed, act: null };
   ai.think = 0.1;
-  const r = room.phase !== PHASE.PLAY || p.ice ? { dir: [0, 0], spr: false, speed: 0, act: null } : p.hunter ? hunter(room, p, ai) : runner(room, p, ai);
+  const r = room.phase !== PHASE.PLAY || p.ice ? { dir: [0, 0], spr: false, speed: 0, act: null } : p.hunter ? hunter(room, p, ai) : p.out ? ghost(room, p, ai) : runner(room, p, ai);
   ai.dir = r.dir; ai.spr = r.spr; ai.speed = r.speed;
   return r;
 }
@@ -66,7 +66,7 @@ function runner(room, p, ai) {
   // how dangerous the hunter is right now (safe kids and a counting hunter worry us less)
   const threat = p.safeT > 0 ? d + 3 : counting ? d + 4 + h.countT * 2 : d;
   // go and melt a frozen friend when the hunter is far enough from both of us
-  const frozen = room.players.filter((q) => q.ice && q !== p);
+  const frozen = room.players.filter((q) => q.ice && q !== p && !q.out);
   let goal = frozen.find((q) => q.id === ai.rescue) || null;
   if (!goal || Math.random() < 0.05) {
     goal = null;
@@ -80,9 +80,13 @@ function runner(room, p, ai) {
   }
   if (goal) {
     const dq = dist(p, goal), dh = dist(h, goal);
-    const worth = (dh > 4.5 * ai.brave || counting || dq < 2.2 || (dq < 7 && d > 6 * ai.brave)) && threat > 2.8;
+    // already melting them: hold on unless the hunter is right on us
+    const holding = dq < C.RESCUE_R - 0.2 && goal.rescueT > 0;
+    const worth = holding ? threat > 2.2 + (1 - goal.rescueT / C.RESCUE_TIME) * 1.5
+      : counting || ((dh > 5 * ai.brave || (dq < 2.5 && dh > 3)) && d > Math.min(11, dq * 0.6 + 3.5) && threat > 3);
     if (worth) {
       ai.rescue = goal.id;
+      if (dq < C.RESCUE_R - 0.4) return out; // stand still next to them
       out.dir = towards(p, mapId, goal.x, goal.z, ai.dir);
       out.spr = (dq > 4 || threat < 7) && p.stam > 15;
       out.speed = 1;
@@ -122,7 +126,7 @@ function hunter(room, p, ai) {
   const mapId = room.settings.map;
   const out = { dir: [0, 0], spr: false, speed: 0, act: null };
   if (p.countT > 0) return out;
-  const prey = room.players.filter((q) => q !== p && !q.ice && q.safeT <= 0);
+  const prey = room.players.filter((q) => q !== p && !q.ice && !q.out && q.safeT <= 0);
   const frozen = room.players.filter((q) => q.ice);
   // stick with the current target unless someone is clearly closer; kids one freeze from out look tastier
   const val = (q) => dist(p, q) * (q.frozenRound === C.OUT_AT - 1 ? 0.8 : 1);
@@ -144,4 +148,16 @@ function hunter(room, p, ai) {
   out.spr = (d < 6.5 && p.stam > 8) || (d < 3 && p.stam > 0);
   if (d < 2.6 && p.dashCd <= 0 && Math.random() < 0.3 * ai.skill) out.act = 'dash';
   return out;
+}
+
+// Out for the rest of the round: stroll round the edge of the field, out of everyone's way.
+function ghost(room, p, ai) {
+  const m = MAPS[room.settings.map];
+  ai.wanderT -= 0.1;
+  if (!ai.wander || ai.wanderT <= 0 || dist(p, ai.wander) < 1.5) {
+    const side = Math.random() < 0.5;
+    ai.wander = side ? { x: rand(-m.W + 2, m.W - 2), z: (Math.random() < 0.5 ? -1 : 1) * (m.D - 2) } : { x: (Math.random() < 0.5 ? -1 : 1) * (m.W - 2), z: rand(-m.D + 2, m.D - 2) };
+    ai.wanderT = rand(4, 9);
+  }
+  return { dir: towards(p, room.settings.map, ai.wander.x, ai.wander.z, ai.dir), spr: false, speed: 0.45, act: null };
 }
