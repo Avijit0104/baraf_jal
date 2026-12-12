@@ -1,7 +1,7 @@
 // One match on this phone: draws the room's snapshots, moves your own kid instantly (prediction), runs the
 // camera, the effects and the HUD. Talks to the room only through conn.send().
 import * as THREE from '../vendor/three.module.min.js';
-import { C, PHASE, F, MAPS, collide, hideSpots, stepStamina, maxSpeed, finalScore } from './shared/config.js';
+import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed } from './shared/config.js';
 import { CAST } from './shared/cast.js';
 import { Kid } from './kids.js';
 import { World } from './world.js';
@@ -21,25 +21,46 @@ function labelSprite() {
   s.userData = { c, t, key: '' };
   return s;
 }
-function drawLabel(s, name, mode, extra) {
-  const key = name + '|' + mode + '|' + extra;
+function drawLabel(s, name, mode, extra, n) {
+  const key = name + '|' + mode + '|' + extra + '|' + n;
   if (s.userData.key === key) return;
   s.userData.key = key;
   const { c, t } = s.userData, x = c.getContext('2d');
   x.clearRect(0, 0, 256, 96);
-  x.font = 'bold 30px Trebuchet MS, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  if (mode === 'chic') {
-    x.fillStyle = '#e63946'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
-    x.fillStyle = '#fff'; x.font = 'bold 26px Trebuchet MS, sans-serif'; x.fillText(extra || 'CHICLET', 128, 24);
-    x.font = 'bold 28px Trebuchet MS, sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (mode === 'hunt' || mode === 'ice') {
+    x.fillStyle = mode === 'hunt' ? '#e63946' : '#3a9bdc'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
+    x.fillStyle = '#fff'; x.font = 'bold 26px Trebuchet MS, sans-serif'; x.fillText(extra, 128, 24);
   }
+  x.font = 'bold 28px Trebuchet MS, sans-serif';
   x.lineWidth = 6; x.strokeStyle = '#000a';
-  const col = mode === 'me' ? '#ffd23f' : mode === 'chic' ? '#ffb4a8' : mode === 'done' ? '#9effa0' : '#ffffff';
-  const txt = (mode === 'done' ? '✓ ' : '') + name;
-  x.strokeText(txt, 128, 68); x.fillStyle = col; x.fillText(txt, 128, 68);
+  const col = mode === 'me' ? '#ffd23f' : mode === 'hunt' ? '#ffb4a8' : mode === 'ice' ? '#bfe8ff' : '#ffffff';
+  x.strokeText(name, 128, 66); x.fillStyle = col; x.fillText(name, 128, 66);
+  // freezes this round: three little ice dots under the name
+  if (mode !== 'hunt') for (let i = 0; i < C.OUT_AT; i++) {
+    x.beginPath(); x.arc(128 + (i - 1) * 20, 89, 6, 0, 7);
+    x.fillStyle = i < n ? '#7fd3ff' : '#ffffff33'; x.fill();
+    x.lineWidth = 2; x.strokeStyle = '#000a'; x.stroke();
+  }
   t.needsUpdate = true;
 }
 function roundRect(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
+
+// the ice block round a frozen kid: one shared crystal shape and material
+let iceGeo = null, iceMat = null;
+function iceBlock() {
+  if (!iceGeo) {
+    iceGeo = new THREE.IcosahedronGeometry(1, 1);
+    const p = iceGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const k = 1 + Math.sin(p.getX(i) * 9.1 + p.getY(i) * 5.3) * 0.06; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); }
+    iceGeo.computeVertexNormals();
+    iceMat = new THREE.MeshStandardMaterial({ color: 0xcdeeff, emissive: 0x3a86c8, emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.05,
+      transparent: true, opacity: 0.42, flatShading: true, depthWrite: false });
+  }
+  const m = new THREE.Mesh(iceGeo, iceMat);
+  m.renderOrder = 3;
+  return m;
+}
 
 export class Game {
   constructor({ renderer, scene, camera, input, conn, myId, start, quality, onEnd }) {
@@ -53,9 +74,8 @@ export class Game {
     this.snap = null;
     this.t = 0;
     this.scores = new Map();
-    this.spots = hideSpots(this.map);
     for (const p of start.players) this.addEnt(p);
-    // red ring on the ground under the Chiclet
+    // red ring on the ground under the hunter
     const rg = new THREE.RingGeometry(0.7, 0.95, 40);
     this.ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: 0.8, depthWrite: false }));
     this.ring.rotation.x = -Math.PI / 2; this.ring.position.y = 0.04; this.ring.renderOrder = 2;
@@ -79,7 +99,10 @@ export class Game {
     label.position.y = kid.height + 0.42;
     kid.group.add(label);
     this.scene.add(kid.group);
-    this.ents.set(p.id, { id: p.id, name: p.name, char: p.char, kid, label, buf: [], x: 0, z: 0, ry: 0, sp: 0, f: 0, stam: 100, seen: false });
+    const ice = iceBlock();
+    ice.scale.set(0.62, kid.height * 0.56, 0.62); ice.position.y = kid.height * 0.5; ice.visible = false;
+    kid.group.add(ice);
+    this.ents.set(p.id, { id: p.id, name: p.name, char: p.char, kid, label, ice, iceK: 0, buf: [], x: 0, z: 0, ry: 0, sp: 0, f: 0, stam: 100, n: 0, iceT: 0, countT: 0, seen: false });
   }
 
   setOutline(on) { for (const e of this.ents.values()) if (e.kid.outline) e.kid.outline.visible = on; }
@@ -97,17 +120,17 @@ export class Game {
     this.phase = m.ph;
     this.snap = m;
     for (const a of m.p) {
-      const [id, x, z, ry, sp, f, stam, dcd, hcd, ht, hid] = a;
+      const [id, x, z, ry, sp, f, stam, dcd, n, it, ct] = a;
       const e = this.ents.get(id);
       if (!e) continue;
-      e.f = f; e.stam = stam; e.dashCd = dcd / 10; e.hideCd = hcd / 10; e.hideT = ht / 10; e.spot = hid;
+      e.f = f; e.stam = stam; e.dashCd = dcd / 10; e.n = n; e.iceT = it / 10; e.countT = ct / 10;
       e.buf.push({ t: now, x: x / 100, z: z / 100, ry: ry / 100, sp: sp / 10 });
       if (e.buf.length > 8) e.buf.shift();
       if (!e.seen) { e.seen = true; e.x = x / 100; e.z = z / 100; e.ry = ry / 100; if (id === this.myId) { this.me.x = e.x; this.me.z = e.z; this.me.ry = e.ry; this.input.yaw = e.ry + Math.PI; } }
     }
-    if (m.s) for (const [id, pts, ct, catches] of m.s) this.scores.set(id, { pts, ct: ct / 10, catches });
+    if (m.s) for (const [id, pts, frozen, freezes, thaws] of m.s) this.scores.set(id, { pts, frozen, freezes, thaws });
     if (m.ev) for (const ev of m.ev) this.onEvent(ev);
-    if (prevPhase === PHASE.COUNT && m.ph === PHASE.PLAY) { this.banner('GO!', '', 0.9); sfx.go(); }
+    if (prevPhase !== PHASE.PLAY && m.ph === PHASE.PLAY && prevPhase !== PHASE.LOBBY) { if (prevPhase === PHASE.COUNT) this.banner('GO!', '', 0.9); sfx.go(); }
     if (m.ph === PHASE.COUNT) {
       const s = Math.ceil(m.pt / 10);
       if (s !== this.lastCount && s > 0) { this.lastCount = s; sfx.tick(); }
@@ -115,68 +138,53 @@ export class Game {
   }
 
   name(id) { const e = this.ents.get(id); return e ? (id === this.myId ? 'You' : e.name) : '?'; }
-  chicId() { for (const e of this.ents.values()) if (e.f & F.CHIC) return e.id; return 0; }
+  hunterId() { for (const e of this.ents.values()) if (e.f & F.HUNT) return e.id; return 0; }
 
   onEvent(ev) {
     const me = this.myId;
     switch (ev.e) {
-      case 'start': {
-        this.banner(ev.id === me ? 'You are the Chiclet!' : this.name(ev.id) + ' is the Chiclet', ev.id === me ? 'Count, then catch someone!' : 'Run when the count ends!', 2.6);
+      case 'start':
+        this.banner(ev.id === me ? 'You are the hunter!' : this.name(ev.id) + ' is the hunter', ev.id === me ? 'Count, then freeze everyone!' : 'Run when the count ends!', 2.6);
         break;
-      }
-      case 'catch': {
+      case 'freeze': {
         const A = this.ents.get(ev.a), B = this.ents.get(ev.b);
         if (A) A.kid.play('jab', true, 1.6);
-        if (B) { B.kid.play('hit', false, 1.3); this.burst(B.x, B.z, 0xffd23f); }
-        if (ev.b === me) { this.banner('Caught!', `You're the Chiclet now — ${this.name(ev.a)} got you`, 2.2); sfx.caught(); buzz([60, 40, 120]); this.shake = 0.5; }
-        else if (ev.a === me) { this.banner('Caught ' + this.name(ev.b) + '!', '+' + C.PTS_CATCH + ' points', 1.8); sfx.catch(); buzz(50); }
-        else { this.feed(`${this.name(ev.a)} caught ${this.name(ev.b)}`); if (this.near(ev.b, 14)) sfx.catch(); }
+        if (B) this.burst(B.x, B.z, 0xbfe8ff, 1.2);
+        const left = C.OUT_AT - ev.n;
+        if (ev.b === me) {
+          if (!ev.out) this.banner('Baraf! Frozen!', `Wait for a friend to touch you · ${left} more and you're out`, 2.2);
+          sfx.freeze(true); buzz([60, 40, 120]); this.shake = 0.4;
+        } else if (ev.a === me) { if (!ev.out) this.banner('Baraf! ' + this.name(ev.b) + ' frozen', '+' + C.PTS_FREEZE + (ev.n === 2 ? ' · one more and they\'re out!' : ''), 1.6); sfx.freeze(true); buzz(50); }
+        else { this.feed(`${this.name(ev.a)} froze ${this.name(ev.b)} (${ev.n}/${C.OUT_AT})`); if (this.near(ev.b, 16)) sfx.freeze(false); }
         break;
       }
-      case 'found':
-        if (ev.b === me) this.feed('Found in the hay!');
-        else if (ev.a === me) this.feed('You found ' + this.name(ev.b) + ' in the hay!');
-        else this.feed(`${this.name(ev.a)} found ${this.name(ev.b)} in the hay`);
-        sfx.found();
-        break;
-      case 'call': {
-        const E = this.ents.get(ev.id);
-        if (E) E.kid.play('shout', true, 1.2);
-        if (ev.id === me) this.banner('CHICLET!', 'Now run! Everyone must touch you', 2.2);
-        else this.banner('CHICLET!', `Run and touch ${this.name(ev.id)}! The last one is next`, 2.4);
-        sfx.call(); buzz([100, 60, 100]); this.shake = 0.6;
+      case 'thaw': {
+        const B = this.ents.get(ev.b), A = this.ents.get(ev.a);
+        if (A) A.kid.play('jab', true, 1.8);
+        if (B) this.burst(B.x, B.z, 0x7fd3ff, 0.9);
+        if (ev.b === me) { this.banner(ev.melt ? 'The ice melted!' : 'Jal! You\'re free', ev.melt ? 'Run!' : this.name(ev.a) + ' melted you · safe for ' + C.THAW_SAFE + ' s', 1.6); sfx.thaw(); buzz(40); }
+        else if (ev.a === me) { this.banner('Jal! ' + this.name(ev.b) + ' is free', '+' + C.PTS_THAW, 1.4); sfx.thaw(); }
+        else { if (!ev.melt) this.feed(`${this.name(ev.a)} melted ${this.name(ev.b)}`); if (this.near(ev.b, 14)) sfx.thaw(); }
         break;
       }
-      case 'touch': {
-        const E = this.ents.get(ev.id);
-        if (E) E.kid.play('jab', true, 1.8);
-        if (ev.id === me) this.banner(ev.first ? 'First touch! +2' : 'Touched!', ev.first ? '' : 'You are safe this time', 1.4);
-        else this.feed(`${this.name(ev.id)} touched (${ev.n})`);
-        sfx.touch(ev.n);
+      case 'round': {
+        const to = ev.to === me ? 'You are' : this.name(ev.to) + ' is';
+        let big, small;
+        if (ev.why === 'out') { big = (ev.to === me ? 'You\'re' : this.name(ev.to) + ' is') + ' OUT!'; small = `Frozen ${C.OUT_AT} times · ${ev.to === me ? 'you are' : 'they are'} the next hunter`; }
+        else if (ev.why === 'sweep') { big = 'Everyone frozen!'; small = `${this.name(ev.from)} +${C.PTS_SWEEP} · ${to} the next hunter`; }
+        else { big = 'Round over'; small = `${to} the next hunter (frozen most this round)`; }
+        this.banner(big, small, C.ROUND_BREAK + 0.3);
+        const T = this.ents.get(ev.to); if (T) T.kid.play('hit', false, 1.1);
+        if (ev.to === me) { sfx.out(); buzz([80, 50, 160]); this.shake = 0.5; } else sfx.round();
         break;
       }
-      case 'callEnd': {
-        const who = ev.loser === me ? 'You are' : this.name(ev.loser) + ' is';
-        const why = ev.missed.length ? (ev.missed.includes(ev.loser) ? 'never touched the Chiclet' : '') : 'was the last to touch';
-        this.banner(who + ' the Chiclet!', (ev.loser === me ? 'You ' : this.name(ev.loser) + ' ') + why + (ev.pts ? ` · ${this.name(ev.from)} +${ev.pts}` : ''), 2.6);
-        if (ev.loser === me) { sfx.caught(); buzz([60, 40, 120]); }
-        break;
-      }
-      case 'hide':
-        if (ev.id === me) { this.feed('Hiding… up to ' + C.HIDE_MAX + ' s'); }
-        if (ev.id === me || this.nearSpot(ev.s, 12)) sfx.hide();
-        break;
-      case 'unhide':
-        if (ev.id === me && ev.forced) this.feed('Out of the hay!');
-        if (ev.id === me || this.nearSpot(ev.s, 12)) sfx.hide();
-        break;
+      case 'go': break;
       case 'dash': if (this.near(ev.id, 15)) sfx.dash(); break;
       case 'end': sfx.end(); break;
     }
   }
 
   near(id, r) { const e = this.ents.get(id); return e && Math.hypot(e.x - this.me.x, e.z - this.me.z) < r; }
-  nearSpot(i, r) { const s = this.spots[i]; return s && Math.hypot(s.x - this.me.x, s.z - this.me.z) < r; }
 
   banner(big, small, dur) {
     this.bannerEl.innerHTML = big + (small ? `<small>${small}</small>` : '');
@@ -191,8 +199,8 @@ export class Game {
     setTimeout(() => d.remove(), 4000);
   }
 
-  burst(x, z, color) {
-    const n = 14, g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), v = [];
+  burst(x, z, color, k = 1) {
+    const n = Math.round(14 * k), g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), v = [];
     for (let i = 0; i < n; i++) { p.set([x, 1.1, z], i * 3); const a = Math.random() * 6.28, s = 2 + Math.random() * 3; v.push([Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s]); }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     const pts = new THREE.Points(g, new THREE.PointsMaterial({ color, size: 0.22, transparent: true, depthWrite: false }));
@@ -206,14 +214,14 @@ export class Game {
     const me = this.ents.get(this.myId);
     const s = this.snap;
     const myF = me ? me.f : 0;
-    const iAmChic = !!(myF & F.CHIC);
-    const playing = this.phase === PHASE.PLAY || this.phase === PHASE.CALL;
+    const iAmHunter = !!(myF & F.HUNT);
+    const playing = this.phase === PHASE.PLAY;
     // actions
     for (const a of this.input.take()) this.action(a, myF);
     // my own movement (instant)
     const M = this.me;
     const mv = this.input.move();
-    const canMove = playing && !(myF & (F.FROZEN | F.HIDDEN));
+    const canMove = playing && !(myF & (F.STILL | F.ICE));
     const yaw = this.input.yaw;
     let dx = 0, dz = 0;
     if (canMove && mv.mag > 0.05) {
@@ -233,7 +241,7 @@ export class Game {
         vx = ddx * C.DASH_SPEED; vz = ddz * C.DASH_SPEED;
       } else if (mv.mag > 0.05) {
         const L = Math.hypot(dx, dz) || 1;
-        const sp = maxSpeed(iAmChic, spr, false) * (spr ? 1 : Math.max(0.35, mv.mag));
+        const sp = maxSpeed(iAmHunter, spr, false) * (spr ? 1 : Math.max(0.35, mv.mag));
         vx = (dx / L) * sp; vz = (dz / L) * sp;
       }
       const q = collide({ x: M.x + vx * dt, z: M.z + vz * dt }, this.map);
@@ -254,15 +262,11 @@ export class Game {
 
     // everyone else: drawn slightly in the past, between snapshots
     const rt = performance.now() / 1000 - INTERP;
-    const chic = this.chicId();
-    const occupied = this.spots.map(() => false);
+    const hunter = this.hunterId();
+    const ended = this.phase === PHASE.END;
     for (const e of this.ents.values()) {
       if (e.id === this.myId) {
-        if (myF & F.HIDDEN || !playing) {
-          const b = e.buf[e.buf.length - 1];
-          if (b && (myF & F.HIDDEN)) { e.x = b.x; e.z = b.z; }
-        }
-        if (!(myF & F.HIDDEN)) { e.x = M.x; e.z = M.z; e.ry = M.ry; e.sp = M.dashT > 0 ? 7 : M.sp; }
+        e.x = M.x; e.z = M.z; e.ry = M.ry; e.sp = M.dashT > 0 ? 7 : M.sp;
         e.sprint = spr;
       } else if (e.buf.length) {
         let a = e.buf[0], b = e.buf[e.buf.length - 1];
@@ -272,29 +276,29 @@ export class Game {
         else { e.x = a.x + (b.x - a.x) * k; e.z = a.z + (b.z - a.z) * k; e.ry = lerpA(a.ry, b.ry, k); e.sp = a.sp + (b.sp - a.sp) * k; }
         e.sprint = !!(e.f & F.SPRINT);
       }
-      if (e.f & F.HIDDEN && e.spot >= 0) occupied[e.spot] = true;
       const kid = e.kid;
       kid.group.position.set(e.x, 0, e.z);
       kid.group.rotation.y = e.ry;
-      const hidden = !!(e.f & F.HIDDEN);
-      kid.group.visible = !hidden;
-      const isC = !!(e.f & F.CHIC);
-      const ended = this.phase === PHASE.END;
+      const isH = !!(e.f & F.HUNT), iced = !!(e.f & F.ICE);
       const rank = ended ? this.rankOf(e.id) : 9;
-      kid.update(dt, { speed: playing ? e.sp : 0, sprint: e.sprint, glow: isC ? 1 : 0, t: this.t, dance: ended && rank < 3, talk: ended && rank >= 3 });
+      kid.update(dt, { speed: playing ? e.sp : 0, sprint: e.sprint, glow: isH ? 1 : 0, ice: iced ? 1 : 0, t: this.t, dance: ended && rank < 3, talk: ended && rank >= 3 });
+      // the ice block pops in, and shrinks away when melted
+      e.iceK += ((iced ? 1 : 0) - e.iceK) * Math.min(1, dt * (iced ? 14 : 6));
+      e.ice.visible = e.iceK > 0.02;
+      if (e.ice.visible) { const k = e.iceK * (1 + (iced ? Math.max(0, 0.15 - e.iceT) : 0)); e.ice.scale.set(0.62 * k, kid.height * 0.56 * k, 0.62 * k); e.ice.rotation.y = -e.ry; }
       // labels
       let mode = e.id === this.myId ? 'me' : 'other', extra = '';
-      if (isC) { mode = 'chic'; extra = e.f & F.FROZEN && this.phase !== PHASE.COUNT ? 'COUNTING…' : this.phase === PHASE.CALL ? 'TOUCH ME!' : 'CHICLET'; }
-      else if (e.f & F.TOUCHED) mode = 'done';
-      drawLabel(e.label, e.id === this.myId ? 'You' : e.name, mode, extra);
+      if (isH) { mode = 'hunt'; extra = e.f & F.STILL && this.phase === PHASE.PLAY ? 'COUNTING ' + Math.ceil(e.countT) : 'HUNTER'; }
+      else if (iced) { mode = 'ice'; extra = 'FROZEN ' + Math.max(0, Math.ceil(C.MELT - e.iceT)); }
+      drawLabel(e.label, e.id === this.myId ? 'You' : e.name, mode, extra, e.n);
       // no name tag right at the camera (it would fill the screen)
       const camD = Math.hypot(e.x - this.camera.position.x, e.z - this.camera.position.z);
-      e.label.visible = !hidden && (e.id !== this.myId || isC) && camD > 3;
+      e.label.visible = (e.id !== this.myId || isH || iced) && camD > 3;
     }
-    this.world.update(this.t, occupied);
-    // the Chiclet's ground ring
-    const ce = this.ents.get(chic);
-    this.ring.visible = !!ce && !(ce.f & F.HIDDEN);
+    this.world.update(this.t, []);
+    // the hunter's ground ring
+    const ce = this.ents.get(hunter);
+    this.ring.visible = !!ce && !ended;
     if (ce) { this.ring.position.x = ce.x; this.ring.position.z = ce.z; const k = 1 + Math.sin(this.t * 6) * 0.08; this.ring.scale.set(k, k, k); }
     // particles
     for (let i = this.fx.length - 1; i >= 0; i--) {
@@ -305,36 +309,30 @@ export class Game {
       if (f.t > 0.9) { this.scene.remove(f.pts); f.pts.geometry.dispose(); f.pts.material.dispose(); this.fx.splice(i, 1); }
     }
     this.updateCamera(dt, me, myF);
-    this.updateHud(dt, me, myF, chic);
+    this.updateHud(dt, me, myF, hunter);
   }
 
   rankOf(id) {
     const list = [...this.ents.keys()].map((k) => ({ k, s: this.liveScore(k) })).sort((a, b) => b.s - a.s);
     return list.findIndex((x) => x.k === id);
   }
-  liveScore(id) { const s = this.scores.get(id); return s ? finalScore(s.pts, s.ct) : 0; }
+  liveScore(id) { const s = this.scores.get(id); return s ? s.pts : 0; }
 
   action(a, myF) {
-    const playing = this.phase === PHASE.PLAY || this.phase === PHASE.CALL;
-    if (!playing) return;
+    if (this.phase !== PHASE.PLAY) return;
     if (a === 'dash') {
-      if (!(myF & F.CHIC) || myF & F.FROZEN || this.me.dashCd > 0) return;
+      if (!(myF & F.HUNT) || myF & F.STILL || this.me.dashCd > 0) return;
       this.me.dashT = C.DASH_TIME; this.me.dashCd = C.DASH_CD;
       const e = this.ents.get(this.myId); if (e) e.kid.play('jab', true, 1.8);
-    } else if (a === 'call') {
-      if (!(myF & F.CHIC) || !(this.snap && this.snap.ca)) return;
-    } else if (a === 'hide') {
-      if (myF & F.CHIC) return;
+      this.conn.send({ t: 'act', a });
     }
-    this.conn.send({ t: 'act', a });
   }
 
   updateCamera(dt, me, myF) {
     const cam = this.camera;
     let tx = this.me.x, tz = this.me.z, ty = 1.25;
-    if (myF & F.HIDDEN && me) { tx = me.x; tz = me.z; ty = 1.6; }
     const yaw = this.input.yaw, pitch = this.input.pitch;
-    const dist = myF & F.HIDDEN ? 6.5 : 5.4;
+    const dist = myF & F.ICE ? 6.5 : 5.4; // frozen: pull back a little to watch for rescuers
     const want = new THREE.Vector3(tx + Math.sin(yaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.3, tz + Math.cos(yaw) * Math.cos(pitch) * dist);
     if (this.phase === PHASE.END) { // a slow circle round the field to end the match
       const a = this.t * 0.15;
@@ -347,69 +345,60 @@ export class Game {
     cam.lookAt(tx, ty + 0.15, tz);
   }
 
-  updateHud(dt, me, myF, chic) {
+  updateHud(dt, me, myF, hunter) {
     const s = this.snap;
     if (!s) return;
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.classList.remove('show'); }
-    const iAmChic = !!(myF & F.CHIC);
-    const ce = this.ents.get(chic);
+    const iAmHunter = !!(myF & F.HUNT);
+    const ce = this.ents.get(hunter);
     $('clock').textContent = fmt(s.tl / 10);
+    const roundLeft = Math.ceil(s.rl / 10);
     let sub = '', hot = false;
-    if (this.phase === PHASE.COUNT) { sub = 'Starting in ' + Math.ceil(s.pt / 10); }
+    if (this.phase === PHASE.COUNT) sub = 'Starting in ' + Math.ceil(s.pt / 10);
+    else if (this.phase === PHASE.BREAK) sub = 'Round ' + s.rd + ' starts in ' + Math.ceil(s.pt / 10);
     else if (this.phase === PHASE.PLAY) {
-      if (iAmChic) {
-        if (myF & F.FROZEN) sub = 'Counting… get ready to catch!';
-        else if (s.ca) { sub = 'You can call Chiclet now!'; hot = true; }
-        else sub = 'Catch someone! Call button in ' + Math.max(0, Math.ceil(this.settings.callAfter - s.sc / 10)) + ' s';
-      } else if (ce) sub = ce.f & F.FROZEN ? `${ce.name} is counting… RUN!` : `${ce.name} is the Chiclet`;
-      if (myF & F.HIDDEN && me) sub = `Hiding: ${Math.max(0, Math.ceil(C.HIDE_MAX - me.hideT))} s left`;
-    } else if (this.phase === PHASE.CALL) {
-      hot = true;
-      const left = [...this.ents.values()].filter((e) => !(e.f & F.CHIC) && !(e.f & F.TOUCHED)).length;
-      if (iAmChic) sub = `Run! ${left} still to touch you · ${Math.ceil(s.cl / 10)} s`;
-      else if (myF & F.TOUCHED) sub = `Safe! ${left} still to touch · ${Math.ceil(s.cl / 10)} s`;
-      else sub = `Touch ${ce ? ce.name : 'the Chiclet'}! ${Math.ceil(s.cl / 10)} s`;
+      if (iAmHunter) {
+        if (myF & F.STILL) sub = `Counting… ${Math.ceil(me ? me.countT : 0)} · then freeze them all!`;
+        else { sub = `Round ${s.rd} · freeze everyone! Ends in ${roundLeft} s`; hot = roundLeft <= 10; }
+      } else if (myF & F.ICE) { sub = `Frozen! Wait for a friend · melts in ${Math.max(0, Math.ceil(C.MELT - (me ? me.iceT : 0)))} s`; hot = true; }
+      else if (ce) sub = ce.f & F.STILL ? `${ce.name} is counting ${Math.ceil(ce.countT)}… RUN!` : `Round ${s.rd} · ${ce.name} is the hunter · ${roundLeft} s`;
     }
     if (this.subEl.textContent !== sub) this.subEl.textContent = sub;
     this.subEl.classList.toggle('hot', hot);
+    // my freezes this round
+    const mine = $('mine');
+    const showMine = me && !iAmHunter && this.phase !== PHASE.END;
+    mine.classList.toggle('hide', !showMine);
+    if (showMine) {
+      const key = String(me.n);
+      if (mine.dataset.k !== key) { mine.dataset.k = key; mine.innerHTML = Array.from({ length: C.OUT_AT }, (_, i) => `<i class="${i < me.n ? 'on' : ''}">❄</i>`).join('') + `<span>${me.n}/${C.OUT_AT} frozen</span>`; }
+    }
     // buttons
     const ring = (el, f) => { el.querySelector('circle').style.strokeDashoffset = String(100.5 * (1 - Math.max(0, Math.min(1, f)))); };
     ring($('bsprint'), this.me.stam / C.STAM_MAX);
     $('bsprint').classList.toggle('on', this.input.sprint());
-    const playing = this.phase === PHASE.PLAY || this.phase === PHASE.CALL;
-    $('bdash').classList.toggle('hide', !(iAmChic && playing));
+    const playing = this.phase === PHASE.PLAY;
+    $('bdash').classList.toggle('hide', !(iAmHunter && playing));
     ring($('bdash'), 1 - this.me.dashCd / C.DASH_CD);
-    $('bcall').classList.toggle('hide', !(iAmChic && s.ca));
-    let showHide = false, hideFrac = 1, hideTxt = 'HIDE';
-    if (me && this.phase === PHASE.PLAY && !iAmChic) {
-      if (myF & F.HIDDEN) { showHide = true; hideTxt = 'OUT'; hideFrac = 1 - me.hideT / C.HIDE_MAX; }
-      else {
-        const near = this.spots.some((sp, i) => Math.hypot(sp.x - this.me.x, sp.z - this.me.z) < sp.r + C.HIDE_R - 0.1 && ![...this.ents.values()].some((e) => e.f & F.HIDDEN && e.spot === i));
-        if (near) { showHide = true; hideFrac = 1 - me.hideCd / C.HIDE_CD; }
-      }
-    }
-    const bh = $('bhide');
-    bh.classList.toggle('hide', !showHide);
-    if (showHide) { ring(bh, hideFrac); const sp = bh.querySelector('span'); if (sp.textContent !== hideTxt) sp.textContent = hideTxt; }
-    // arrow to whoever matters off screen (the Chiclet, or for the Chiclet the nearest kid)
+    // arrow to whoever matters off screen: the hunter for runners, the nearest kid to freeze for the hunter
     let target = null;
     if (playing) {
-      if (!iAmChic) target = ce && !(ce.f & F.HIDDEN) ? ce : null;
+      if (!iAmHunter) target = ce || null;
       else {
         let bd = 1e9;
         for (const e of this.ents.values()) {
-          if (e.id === this.myId || e.f & F.HIDDEN || (this.phase === PHASE.CALL)) continue;
+          if (e.id === this.myId || e.f & (F.ICE | F.SAFE)) continue;
           const d = Math.hypot(e.x - this.me.x, e.z - this.me.z);
           if (d < bd) { bd = d; target = e; }
         }
       }
     }
-    this.arrow(target, iAmChic);
-    this.board(chic);
-    this.minimap(chic, myF);
+    this.arrow(target, iAmHunter);
+    this.board(hunter);
+    this.minimap(hunter, myF);
   }
 
-  arrow(e, iAmChic) {
+  arrow(e, iAmHunter) {
     const el = $('arrow');
     if (!e) { el.style.display = 'none'; return; }
     const v = new THREE.Vector3(e.x, 1.2, e.z).project(this.camera);
@@ -424,21 +413,21 @@ export class Game {
     el.style.display = 'block';
     el.style.left = sx + 'px'; el.style.top = sy + 'px';
     el.querySelector('i').style.transform = `rotate(${-a + Math.PI / 2}rad)`;
-    el.querySelector('i').style.background = iAmChic ? '#ffd23f' : '#ff4b2b';
+    el.querySelector('i').style.background = iAmHunter ? '#ffd23f' : '#ff4b2b';
     const d = Math.round(Math.hypot(e.x - this.me.x, e.z - this.me.z));
-    const label = (iAmChic ? e.name : (this.phase === PHASE.CALL ? 'TOUCH ' : 'CHICLET ')) + ' ' + d + 'm';
+    const label = (iAmHunter ? e.name : 'HUNTER') + ' ' + d + 'm';
     const sp = el.querySelector('span'); if (sp.textContent !== label) sp.textContent = label;
   }
 
-  board(chic) {
+  board(hunter) {
     this.boardT = (this.boardT || 0) - 1;
     if (this.boardT > 0) return;
     this.boardT = 10;
     const rows = [...this.ents.values()].map((e) => ({ e, s: this.liveScore(e.id) })).sort((a, b) => b.s - a.s);
-    $('board').innerHTML = rows.map(({ e, s }, i) => `<div class="${e.id === this.myId ? 'me' : ''} ${e.id === chic ? 'chic' : ''}"><span>${i + 1}. ${e.id === this.myId ? 'You' : esc(e.name)}</span><b>${s}</b></div>`).join('');
+    $('board').innerHTML = rows.map(({ e, s }, i) => `<div class="${e.id === this.myId ? 'me' : ''} ${e.id === hunter ? 'chic' : ''}"><span>${i + 1}. ${e.id === this.myId ? 'You' : esc(e.name)}</span><b>${s}</b></div>`).join('');
   }
 
-  minimap(chic, myF) {
+  minimap(hunter, myF) {
     const cv = $('mini'), x = cv.getContext('2d');
     const W = cv.width, H = cv.height, m = this.M;
     const sx = (W - 8) / (m.W * 2), sz = (H - 8) / (m.D * 2);
@@ -456,10 +445,10 @@ export class Game {
       x.fill();
     }
     for (const e of this.ents.values()) {
-      if (e.f & F.HIDDEN && e.id !== this.myId) continue;
       const [a, b] = P(e.x, e.z);
-      x.beginPath(); x.arc(a, b, e.id === chic ? 4.5 : 3, 0, 7);
-      x.fillStyle = e.id === chic ? '#ff3b1f' : e.id === this.myId ? '#ffd23f' : '#ffffff';
+      const iced = e.f & F.ICE;
+      x.beginPath(); x.arc(a, b, e.id === hunter ? 4.5 : iced ? 3.6 : 3, 0, 7);
+      x.fillStyle = e.id === hunter ? '#ff3b1f' : iced ? '#7fd3ff' : e.id === this.myId ? '#ffd23f' : '#ffffff';
       x.fill();
       if (e.id === this.myId) { x.strokeStyle = '#000'; x.lineWidth = 1.5; x.stroke(); }
     }

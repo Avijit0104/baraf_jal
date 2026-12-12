@@ -1,13 +1,17 @@
-// One Chiclet room: players, bots, rules and scoring. Transport-agnostic: the Node server, the Cloudflare
+// One Baraf Jal room: players, bots, rules and scoring. Transport-agnostic: the Node server, the Cloudflare
 // Durable Object and solo play in the browser all create a Room and hand it a send(msg) function per person.
 // Messages are plain objects; the transport turns them into JSON if it needs to.
-import { C, PHASE, F, MAPS, collide, hideSpots, stepStamina, maxSpeed, cleanSettings, defaultSettings, finalScore } from './config.js';
+//
+// The game (freeze tag, "baraf pani"): one kid is the hunter. A touch from the hunter turns a kid to ice
+// ("Baraf!"); a friend's touch melts them again ("Jal!"). Frozen 3 times in one round = out: that kid is the
+// hunter of the next round. Everyone frozen at once also ends the round (a sweep).
+import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed, cleanSettings, defaultSettings } from './config.js';
 import { CAST, BOT_NAMES } from './cast.js';
 import { newBrain, think } from './bots.js';
 
-const rand = (a, b) => a + Math.random() * (b - a);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const now = () => Date.now();
+const pick = (list) => list[(Math.random() * list.length) | 0];
 
 export class Room {
   constructor(code, { onEmpty } = {}) {
@@ -89,16 +93,23 @@ export class Room {
   cleanChar(ch) { return Number.isInteger(ch) && ch >= 0 && ch < CAST.length ? ch : (Math.random() * CAST.length) | 0; }
   byId(id) { return this.players.find((p) => p.id === id); }
   humans() { return this.players.filter((p) => !p.bot); }
-  chicPlayer() { return this.players.find((p) => p.chic); }
+  hunter() { return this.players.find((p) => p.hunter); }
+  runners() { return this.players.filter((p) => !p.hunter); }
   pickHost() { const h = this.humans()[0]; this.hostId = h ? h.id : 0; }
 
   addPlayer(name, char, bot, cid) {
-    const p = { id: this.nextId++, name, char, bot, cid: cid || null, x: 0, z: 0, ry: 0, vx: 0, vz: 0, sp: 0,
-      stam: C.STAM_MAX, stamT: 0, tired: false, spr: false, dashT: 0, dashCd: 0, chic: false, frozenT: 0,
-      immuneT: 0, immuneFrom: 0, hidden: -1, hideT: 0, hideCd: 0, touched: false, pts: 0, chicTime: 0,
-      catches: 0, caught: 0, firsts: 0, hides: 0, found: 0, lastMv: 0, ai: bot ? newBrain() : null };
+    const p = { id: this.nextId++, name, char, bot, cid: cid || null, x: 0, z: 0, ry: 0, vx: 0, vz: 0, sp: 0, lastMv: 0,
+      ai: bot ? newBrain() : null };
+    this.resetPlayer(p);
     this.players.push(p);
     return p;
+  }
+
+  // everything a match keeps per kid
+  resetPlayer(p) {
+    Object.assign(p, { stam: C.STAM_MAX, stamT: 0, tired: false, spr: false, dashT: 0, dashCd: 0, hunter: false, countT: 0,
+      ice: false, iceT: 0, safeT: 0, freezeCd: 0, frozenRound: 0, pts: 0, survAcc: 0, huntTime: 0, timesFrozen: 0, freezes: 0, thaws: 0,
+      outs: 0, knockouts: 0, sweeps: 0, vx: 0, vz: 0, sp: 0 });
   }
 
   toBot(p) { p.bot = true; p.ai = newBrain(); p.cid = null; }
@@ -129,8 +140,7 @@ export class Room {
       this.addPlayer(nm, ch, true);
       k++;
     }
-    for (const p of this.players) Object.assign(p, { pts: 0, chicTime: 0, catches: 0, caught: 0, firsts: 0, hides: 0, found: 0, chic: false,
-      frozenT: 0, immuneT: 0, hidden: -1, hideT: 0, hideCd: 0, touched: false, stam: C.STAM_MAX, tired: false, dashT: 0, dashCd: 0, vx: 0, vz: 0, sp: 0 });
+    for (const p of this.players) this.resetPlayer(p);
     // stand in a ring round the middle, facing in
     const n = this.players.length;
     this.players.forEach((p, i) => {
@@ -142,12 +152,10 @@ export class Room {
     this.phase = PHASE.COUNT;
     this.phaseT = C.COUNTDOWN;
     this.timeLeft = this.settings.matchTime;
-    this.sinceCatch = 0;
-    this.callLeft = 0;
-    this.touchOrder = [];
-    this.searchT = hideSpots(this.settings.map).map(() => 0);
-    const first = this.players[(Math.random() * n) | 0];
-    this.setChic(first, C.COUNTDOWN + C.START_FREEZE);
+    this.round = 1;
+    this.roundT = 0;
+    const first = pick(this.players);
+    this.setHunter(first, C.COUNTDOWN + C.START_COUNT);
     this.results = null;
     this.events.push({ e: 'start', id: first.id });
     this.broadcast(this.startMsg());
@@ -163,14 +171,14 @@ export class Room {
   toLobby() {
     this.phase = PHASE.LOBBY;
     this.players = this.players.filter((p) => !p.bot);
-    for (const p of this.players) { p.chic = false; p.hidden = -1; }
+    for (const p of this.players) { p.hunter = false; p.ice = false; }
     this.results = null;
     this.sendLobby();
   }
 
   // ------------------------------------------------------------------ input
   move(p, m) {
-    if (p.bot || !(this.phase === PHASE.PLAY || this.phase === PHASE.CALL)) return;
+    if (p.bot || this.phase !== PHASE.PLAY) return;
     const t = now();
     const el = Math.min(0.5, Math.max(0.03, (t - (p.lastMv || t - 50)) / 1000));
     p.lastMv = t;
@@ -178,12 +186,12 @@ export class Room {
     if (!isFinite(x) || !isFinite(z)) return;
     p.ry = isFinite(+m.ry) ? +m.ry : p.ry;
     p.wantSpr = !!m.spr;
-    if (p.frozenT > 0 || p.hidden >= 0) {
+    if (p.countT > 0 || p.ice) {
       if (Math.hypot(x - p.x, z - p.z) > 0.6) this.sendTo(p.id, { t: 'tp', x: p.x, z: p.z, ry: p.ry });
       return;
     }
     // trust the phone's own movement (it feels instant), but never faster than the rules allow
-    const lim = maxSpeed(p.chic, true, p.dashT > 0 || p.dashCd > C.DASH_CD - 0.6) * el * 1.3 + 0.3;
+    const lim = maxSpeed(p.hunter, true, p.dashT > 0 || p.dashCd > C.DASH_CD - 0.6) * el * 1.3 + 0.3;
     let dx = x - p.x, dz = z - p.z;
     const d = Math.hypot(dx, dz);
     if (d > lim) { dx *= lim / d; dz *= lim / d; }
@@ -193,97 +201,58 @@ export class Room {
   }
 
   act(p, a) {
-    if (!(this.phase === PHASE.PLAY || this.phase === PHASE.CALL)) return;
-    if (a === 'dash') {
-      if (p.chic && p.dashCd <= 0 && p.frozenT <= 0) { p.dashT = C.DASH_TIME; p.dashCd = C.DASH_CD; this.events.push({ e: 'dash', id: p.id }); }
-    } else if (a === 'hide') {
-      if (p.hidden >= 0) this.unhide(p);
-      else this.hide(p);
-    } else if (a === 'call') {
-      if (p.chic && this.canCall()) this.startCall(p);
+    if (this.phase !== PHASE.PLAY) return;
+    if (a === 'dash' && p.hunter && p.dashCd <= 0 && p.countT <= 0) {
+      p.dashT = C.DASH_TIME; p.dashCd = C.DASH_CD;
+      this.events.push({ e: 'dash', id: p.id });
     }
   }
 
-  hide(p) {
-    if (this.phase !== PHASE.PLAY || p.chic || p.hideCd > 0 || p.frozenT > 0) return;
-    const spots = hideSpots(this.settings.map);
-    let bi = -1, bd = Infinity;
-    spots.forEach((s, i) => {
-      const d = dist(p, s);
-      if (d < s.r + C.HIDE_R && d < bd && !this.players.some((q) => q.hidden === i)) { bd = d; bi = i; }
-    });
-    if (bi < 0) return;
-    const s = spots[bi];
-    p.hidden = bi; p.hideT = 0; p.hides++;
-    p.hx = p.x; p.hz = p.z;
-    p.x = s.x; p.z = s.z;
-    this.searchT[bi] = 0;
-    this.events.push({ e: 'hide', id: p.id, s: bi });
+  setHunter(p, count) {
+    for (const q of this.players) q.hunter = false;
+    p.hunter = true; p.countT = count; p.dashCd = 1.5; p.dashT = 0;
+    p.ice = false; p.iceT = 0; p.safeT = 0; p.freezeCd = 0;
+    for (const q of this.players) if (q.ai) q.ai.target = -1;
   }
 
-  unhide(p, forced) {
-    if (p.hidden < 0) return;
-    const s = hideSpots(this.settings.map)[p.hidden];
-    const ch = this.chicPlayer();
-    // come out on the side away from the Chiclet
-    let a = ch && ch !== p ? Math.atan2(s.z - ch.z, s.x - ch.x) : Math.atan2(p.hz - s.z, p.hx - s.x);
-    if (!isFinite(a)) a = 0;
-    const q = { x: s.x + Math.cos(a) * (s.r + C.PR + 0.15), z: s.z + Math.sin(a) * (s.r + C.PR + 0.15) };
-    collide(q, this.settings.map);
-    p.x = q.x; p.z = q.z;
-    p.ry = Math.atan2(Math.cos(a), Math.sin(a)) + Math.PI;
-    p.ry = Math.atan2(-Math.cos(a), -Math.sin(a));
-    this.events.push({ e: 'unhide', id: p.id, s: p.hidden, forced: !!forced });
-    p.hidden = -1; p.hideCd = C.HIDE_CD;
-    if (!p.bot) this.sendTo(p.id, { t: 'tp', x: p.x, z: p.z, ry: p.ry });
-  }
-
-  canCall() {
-    const ch = this.chicPlayer();
-    return this.phase === PHASE.PLAY && ch && ch.frozenT <= 0 && this.sinceCatch >= this.settings.callAfter;
-  }
-
-  setChic(p, freeze) {
-    for (const q of this.players) q.chic = false;
-    p.chic = true; p.frozenT = freeze; p.dashCd = 1.5; p.dashT = 0;
-    if (p.hidden >= 0) this.unhide(p, true);
-    for (const q of this.players) if (q.ai) { q.ai.target = -1; q.ai.search = -1; q.ai.hideGoal = -1; }
-  }
-
-  catch(a, b, how) {
-    a.pts += C.PTS_CATCH; a.catches++; b.caught++;
-    this.setChic(b, C.FREEZE);
-    a.immuneT = C.NO_TAGBACK; a.immuneFrom = b.id;
-    this.sinceCatch = 0;
-    this.events.push({ e: 'catch', a: a.id, b: b.id, how: how || 'touch' });
-  }
-
-  startCall(ch) {
-    this.phase = PHASE.CALL;
-    this.callLeft = C.CALL_TIME;
-    this.callAcc = 0;
-    this.touchOrder = [];
-    for (const p of this.players) {
-      p.touched = false;
-      if (p.hidden >= 0) this.unhide(p, true);
-      if (p.ai) p.ai.react = rand(0.15, 0.75) / p.ai.skill;
+  freeze(h, q) {
+    q.ice = true; q.iceT = 0; q.frozenRound++; q.timesFrozen++;
+    h.freezes++; h.pts += C.PTS_FREEZE; h.freezeCd = C.FREEZE_CD;
+    const out = q.frozenRound >= C.OUT_AT;
+    this.events.push({ e: 'freeze', a: h.id, b: q.id, n: q.frozenRound, out });
+    if (out) {
+      h.pts += C.PTS_KNOCKOUT; h.knockouts++;
+      q.pts += C.PTS_OUT; q.outs++;
+      this.endRound('out', q);
+    } else if (this.runners().every((r) => r.ice)) {
+      h.pts += C.PTS_SWEEP; h.sweeps++;
+      this.endRound('sweep', null);
     }
-    ch.callPts = 0;
-    this.events.push({ e: 'call', id: ch.id });
   }
 
-  endCall() {
-    const ch = this.chicPlayer();
-    const runners = this.players.filter((p) => p !== ch);
-    const untouched = runners.filter((p) => !p.touched);
-    let loser;
-    if (untouched.length) loser = untouched.reduce((a, b) => (dist(a, ch) >= dist(b, ch) ? a : b));
-    else loser = this.byId(this.touchOrder[this.touchOrder.length - 1]);
-    this.phase = PHASE.PLAY;
-    this.events.push({ e: 'callEnd', loser: loser.id, missed: untouched.map((p) => p.id), pts: ch.callPts || 0, from: ch.id });
-    for (const p of this.players) p.touched = false;
-    this.setChic(loser, C.CALL_FREEZE);
-    this.sinceCatch = 0;
+  thaw(a, q, melted) {
+    q.ice = false; q.iceT = 0; q.safeT = C.THAW_SAFE;
+    if (a) { a.thaws++; a.pts += C.PTS_THAW; }
+    this.events.push({ e: 'thaw', a: a ? a.id : 0, b: q.id, melt: !!melted });
+  }
+
+  // The round is over: the knocked-out kid (or, after a sweep or the round clock, whoever was frozen most this
+  // round) is the next hunter. Everyone thaws and the freeze counts start again.
+  endRound(reason, out) {
+    const h = this.hunter();
+    let next = out;
+    if (!next) {
+      const runners = this.runners();
+      const most = Math.max(...runners.map((r) => r.frozenRound));
+      next = pick(most > 0 ? runners.filter((r) => r.frozenRound === most) : runners);
+    }
+    this.events.push({ e: 'round', why: reason, from: h ? h.id : 0, to: next.id, n: this.round });
+    for (const p of this.players) { p.ice = false; p.iceT = 0; p.safeT = 0; p.frozenRound = 0; p.dashT = 0; }
+    this.setHunter(next, C.ROUND_BREAK + C.ROUND_COUNT);
+    this.round++;
+    this.roundT = 0;
+    this.phase = PHASE.BREAK;
+    this.phaseT = C.ROUND_BREAK;
   }
 
   // ------------------------------------------------------------------ simulation
@@ -304,92 +273,77 @@ export class Room {
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.last = t;
     this.tickN++;
-    if (this.phase === PHASE.COUNT || this.phase === PHASE.PLAY || this.phase === PHASE.CALL) this.step(dt);
+    if (this.phase === PHASE.COUNT || this.phase === PHASE.PLAY || this.phase === PHASE.BREAK) this.step(dt);
     if (this.phase !== PHASE.LOBBY) this.snapshot();
     if (this.phase === PHASE.LOBBY && this.tickN % 40 === 0) this.broadcast({ t: 'k' }); // keep-alive
   }
 
   step(dt) {
-    const map = this.settings.map;
-    if (this.phase === PHASE.COUNT) {
+    if (this.phase === PHASE.COUNT || this.phase === PHASE.BREAK) {
       this.phaseT -= dt;
       if (this.phaseT <= 0) { this.phase = PHASE.PLAY; this.events.push({ e: 'go' }); }
     }
-    const playing = this.phase === PHASE.PLAY || this.phase === PHASE.CALL;
+    const playing = this.phase === PHASE.PLAY;
     for (const p of this.players) {
       const ox = p.x, oz = p.z;
-      p.frozenT = Math.max(0, p.frozenT - dt);
-      p.immuneT = Math.max(0, p.immuneT - dt);
+      p.countT = Math.max(0, p.countT - dt);
+      p.safeT = Math.max(0, p.safeT - dt);
+      p.freezeCd = Math.max(0, p.freezeCd - dt);
       p.dashT = Math.max(0, p.dashT - dt);
       p.dashCd = Math.max(0, p.dashCd - dt);
-      p.hideCd = p.hidden >= 0 ? p.hideCd : Math.max(0, p.hideCd - dt);
-      if (p.hidden >= 0) { p.hideT += dt; if (p.hideT >= C.HIDE_MAX) this.unhide(p, true); }
       if (p.bot && playing) this.botStep(p, dt);
       else if (!p.bot) {
         stepStamina(p, p.wantSpr, Math.hypot(p.vx, p.vz) > 0.5, dt);
-        if (t0() - p.lastMv > 3000 && playing) p.away = true; else p.away = false;
+        p.away = playing && now() - p.lastMv > 3000;
       }
       // velocity (for bots' predictions and the animation speed others see)
       const vx = (p.x - ox) / dt, vz = (p.z - oz) / dt;
-      if (p.bot) { p.vx = vx; p.vz = vz; }
+      if (p.bot || p.ice) { p.vx = p.ice ? 0 : vx; p.vz = p.ice ? 0 : vz; }
       else if (dt > 0) { p.vx += (vx - p.vx) * 0.5; p.vz += (vz - p.vz) * 0.5; }
       p.sp = Math.hypot(p.vx, p.vz);
     }
-    if (!playing) return;
-    const ch = this.chicPlayer();
+    if (this.phase === PHASE.COUNT) return;
     this.timeLeft -= dt;
-    if (this.phase === PHASE.PLAY) {
-      ch.chicTime += dt;
-      if (ch.frozenT <= 0) this.sinceCatch += dt;
-      if (ch.frozenT <= 0) {
-        // searching a haystack finds whoever hides inside
-        hideSpots(map).forEach((s, i) => {
-          const hider = this.players.find((q) => q.hidden === i);
-          if (hider && dist(ch, s) < s.r + C.SEARCH_R) {
-            this.searchT[i] += dt;
-            if (this.searchT[i] >= C.SEARCH_TIME) {
-              this.unhide(hider, true); hider.found++;
-              this.events.push({ e: 'found', a: ch.id, b: hider.id });
-              this.catch(ch, hider, 'found');
-            }
-          } else this.searchT[i] = Math.max(0, this.searchT[i] - dt);
-        });
-        if (ch.chic) for (const q of this.players) {
-          if (q === ch || q.hidden >= 0 || (q.immuneT > 0 && q.immuneFrom === ch.id)) continue;
-          if (dist(ch, q) < C.TAG_R) { this.catch(ch, q); break; }
-        }
+    if (this.timeLeft <= 0) return this.end();
+    if (!playing) return;
+    const h = this.hunter();
+    h.huntTime += dt;
+    this.roundT += dt;
+    // runners on their feet earn survival points; ice melts by itself after a while
+    for (const r of this.runners()) {
+      if (r.ice) {
+        r.iceT += dt;
+        if (r.iceT >= C.MELT) this.thaw(null, r, true);
+        continue;
       }
-    } else {
-      // the call: everyone must touch the Chiclet; the last one (or anyone who never does) is next
-      this.callLeft -= dt;
-      this.callAcc += dt;
-      while (this.callAcc >= 1) { this.callAcc -= 1; ch.pts += C.PTS_CALL_SEC; ch.callPts = (ch.callPts || 0) + C.PTS_CALL_SEC; }
-      for (const q of this.players) {
-        if (q === ch || q.touched) continue;
-        if (dist(ch, q) < C.TAG_R + 0.1) {
-          q.touched = true;
-          this.touchOrder.push(q.id);
-          const first = this.touchOrder.length === 1;
-          if (first) { q.pts += C.PTS_FIRST_TOUCH; q.firsts++; }
-          this.events.push({ e: 'touch', id: q.id, n: this.touchOrder.length, first });
-        }
-      }
-      const left = this.players.filter((q) => q !== ch && !q.touched).length;
-      if (left === 0 || this.callLeft <= 0) this.endCall();
+      r.survAcc += dt;
+      while (r.survAcc >= C.PTS_SURVIVE_SEC) { r.survAcc -= C.PTS_SURVIVE_SEC; r.pts++; }
     }
-    if (this.timeLeft <= 0) this.end();
+    // a friend's touch melts the ice ("Jal!")
+    for (const r of this.runners()) {
+      if (r.ice) continue;
+      for (const q of this.runners()) if (q.ice && q !== r && dist(r, q) < C.THAW_R) this.thaw(r, q);
+    }
+    // the hunter's touch freezes ("Baraf!")
+    if (h.countT <= 0 && h.freezeCd <= 0) {
+      for (const q of this.runners()) {
+        if (q.ice || q.safeT > 0) continue;
+        if (dist(h, q) < C.TAG_R) { this.freeze(h, q); if (this.phase !== PHASE.PLAY) return; }
+      }
+    }
+    if (this.roundT >= this.settings.roundTime) this.endRound('time', null);
   }
 
   botStep(p, dt) {
     const map = this.settings.map;
     const r = think(this, p, dt);
     if (r.act) this.act(p, r.act);
-    if (p.frozenT > 0 || p.hidden >= 0 || this.phase === PHASE.COUNT) { stepStamina(p, false, false, dt); return; }
+    if (p.countT > 0 || p.ice || this.phase !== PHASE.PLAY) { stepStamina(p, false, false, dt); return; }
     const moving = r.speed > 0.05 && (r.dir[0] || r.dir[1]);
     const spr = stepStamina(p, r.spr, moving, dt);
     if (!moving) return;
     const L = Math.hypot(r.dir[0], r.dir[1]) || 1;
-    const sp = p.dashT > 0 ? C.DASH_SPEED : maxSpeed(p.chic, spr, false) * (spr ? 1 : r.speed);
+    const sp = p.dashT > 0 ? C.DASH_SPEED : maxSpeed(p.hunter, spr, false) * (spr ? 1 : r.speed);
     const q = collide({ x: p.x + (r.dir[0] / L) * sp * dt, z: p.z + (r.dir[1] / L) * sp * dt }, map);
     p.x = q.x; p.z = q.z;
     const want = Math.atan2(r.dir[0], r.dir[1]);
@@ -400,21 +354,21 @@ export class Room {
 
   end() {
     this.phase = PHASE.END;
-    for (const p of this.players) if (p.hidden >= 0) this.unhide(p, true);
-    const list = this.players.map((p) => ({ id: p.id, name: p.name, char: p.char, bot: p.bot, pts: p.pts, chicTime: Math.round(p.chicTime),
-      score: finalScore(p.pts, p.chicTime), catches: p.catches, caught: p.caught, firsts: p.firsts, hides: p.hides }));
-    list.sort((a, b) => b.score - a.score || a.chicTime - b.chicTime);
+    for (const p of this.players) { p.ice = false; p.countT = 0; }
+    const list = this.players.map((p) => ({ id: p.id, name: p.name, char: p.char, bot: p.bot, score: p.pts, huntTime: Math.round(p.huntTime),
+      timesFrozen: p.timesFrozen, freezes: p.freezes, thaws: p.thaws, outs: p.outs, knockouts: p.knockouts }));
+    list.sort((a, b) => b.score - a.score || a.timesFrozen - b.timesFrozen);
     const most = (k) => list.reduce((a, b) => (b[k] > a[k] ? b : a));
     const titles = [];
-    const boro = most('chicTime');
-    if (boro.chicTime > 0) titles.push({ id: boro.id, title: 'Boro Chiclet', why: boro.chicTime + ' s as the Chiclet' });
-    const cm = most('catches');
-    if (cm.catches > 0) titles.push({ id: cm.id, title: 'Catch master', why: cm.catches + ' catches' });
-    const never = list.filter((p) => p.caught === 0 && p.chicTime === 0);
-    for (const p of never.slice(0, 2)) titles.push({ id: p.id, title: 'Never caught', why: 'not the Chiclet once' });
-    const fast = most('firsts');
-    if (fast.firsts > 0) titles.push({ id: fast.id, title: 'Quick hands', why: fast.firsts + ' first touches' });
-    this.results = { list, titles };
+    const im = most('freezes');
+    if (im.freezes > 0) titles.push({ id: im.id, title: 'Ice master', why: im.freezes + ' freezes as the hunter' });
+    const rs = most('thaws');
+    if (rs.thaws > 0) titles.push({ id: rs.id, title: 'Rescuer', why: rs.thaws + ' friends melted' });
+    const never = list.filter((p) => p.timesFrozen === 0 && p.huntTime === 0);
+    for (const p of never.slice(0, 2)) titles.push({ id: p.id, title: 'Never frozen', why: 'not frozen once' });
+    const sm = most('timesFrozen');
+    if (sm.timesFrozen >= 3) titles.push({ id: sm.id, title: 'Snowman', why: 'frozen ' + sm.timesFrozen + ' times' });
+    this.results = { list, titles, rounds: this.round };
     this.events.push({ e: 'end' });
     this.snapshot();
     this.broadcast({ t: 'end', r: this.results });
@@ -424,30 +378,27 @@ export class Room {
   snapshot() {
     const ev = this.events;
     this.events = [];
+    const still = this.phase === PHASE.COUNT || this.phase === PHASE.BREAK;
     const P = this.players.map((p) => {
       let f = 0;
-      if (p.chic) f |= F.CHIC;
-      if (p.frozenT > 0 || this.phase === PHASE.COUNT) f |= F.FROZEN;
-      if (p.hidden >= 0) f |= F.HIDDEN;
+      if (p.hunter) f |= F.HUNT;
+      if (p.countT > 0 || still) f |= F.STILL;
+      if (p.ice) f |= F.ICE;
       if (p.spr) f |= F.SPRINT;
       if (p.dashT > 0) f |= F.DASH;
-      if (p.immuneT > 0) f |= F.IMMUNE;
-      if (p.touched) f |= F.TOUCHED;
+      if (p.safeT > 0) f |= F.SAFE;
       if (p.bot) f |= F.BOT;
       if (p.away) f |= F.AWAY;
       return [p.id, Math.round(p.x * 100), Math.round(p.z * 100), Math.round(p.ry * 100), Math.round(p.sp * 10), f,
-        Math.round(p.stam), Math.round(p.dashCd * 10), Math.round(p.hideCd * 10), Math.round(p.hideT * 10), p.hidden];
+        Math.round(p.stam), Math.round(p.dashCd * 10), p.frozenRound, Math.round(p.iceT * 10), Math.round(p.countT * 10)];
     });
-    const m = { t: 's', ph: this.phase, tl: Math.max(0, Math.round((this.timeLeft ?? 0) * 10)), sc: Math.round((this.sinceCatch || 0) * 10),
-      cl: Math.round(Math.max(0, this.callLeft || 0) * 10), pt: Math.round(Math.max(0, this.phaseT || 0) * 10), ca: this.canCall() ? 1 : 0,
-      st: (this.searchT || []).map((v) => Math.round(v * 10)), p: P };
-    if (this.tickN % 5 === 0 || ev.length) m.s = this.players.map((p) => [p.id, p.pts, Math.round(p.chicTime * 10), p.catches]);
+    const m = { t: 's', ph: this.phase, tl: Math.max(0, Math.round((this.timeLeft ?? 0) * 10)), pt: Math.round(Math.max(0, this.phaseT || 0) * 10),
+      rd: this.round || 1, rl: Math.max(0, Math.round((this.settings.roundTime - (this.roundT || 0)) * 10)), p: P };
+    if (this.tickN % 5 === 0 || ev.length) m.s = this.players.map((p) => [p.id, p.pts, p.timesFrozen, p.freezes, p.thaws]);
     if (ev.length) m.ev = ev;
     this.broadcast(m);
   }
 }
-
-function t0() { return Date.now(); }
 
 export function makeCode(taken) {
   const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

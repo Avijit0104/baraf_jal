@@ -1,4 +1,4 @@
-// Small synthesized sounds (Web Audio), no files. The "Chiclet!" shout uses the phone's speech voice when it has one.
+// Small synthesized sounds (Web Audio), no files. The "Baraf!" shout uses the phone's speech voice when it has one.
 let ctx = null, master = null, muted = false;
 function ac() {
   if (!ctx) {
@@ -34,16 +34,22 @@ export const sfx = {
   catch: () => { noise(0.12, 0.35, 900); tone(520, 0.18, 'triangle', 0.25, -200); },
   caught: () => { tone(300, 0.35, 'sawtooth', 0.18, -140); noise(0.2, 0.25, 500); },
   dash: () => noise(0.25, 0.25, 2200),
-  hide: () => noise(0.35, 0.3, 700),
-  found: () => { noise(0.3, 0.35, 600); tone(700, 0.2, 'square', 0.15, 300); },
-  touch: (n) => tone(500 + n * 90, 0.12, 'triangle', 0.22),
-  call: () => {
-    tone(1400, 0.18, 'sine', 0.25, 600); tone(2000, 0.35, 'sine', 0.25, -400, 0.2); // whistle
-    if (!muted && window.speechSynthesis) {
-      try { const u = new SpeechSynthesisUtterance('Chiclet!'); u.rate = 1.15; u.pitch = 1.5; u.volume = 1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* no voice */ }
-    }
+  // ice forming: a glassy crackle and falling sparkles; `say` speaks "Baraf!" (ice) for your own freezes
+  freeze: (say) => {
+    noise(0.18, 0.3, 3200); [1760, 1320, 990].forEach((f, i) => tone(f, 0.16, 'triangle', 0.16, -200, 0.04 + i * 0.05));
+    if (say) speak('Baraf!');
   },
+  // melting: a rising watery chime ("Jal!" means water)
+  thaw: () => { [523, 784, 1046].forEach((f, i) => tone(f, 0.14, 'sine', 0.2, 120, i * 0.06)); noise(0.2, 0.12, 900, 0.05); },
+  out: () => { noise(0.4, 0.35, 1800); tone(400, 0.5, 'sawtooth', 0.16, -220, 0.05); },
+  round: () => { tone(1400, 0.18, 'sine', 0.22, 600); tone(2000, 0.3, 'sine', 0.22, -400, 0.2); }, // whistle
   end: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.25, 'triangle', 0.2, 0, i * 0.13)); },
   step: () => noise(0.04, 0.05, 300),
 };
+let lastSay = 0;
+function speak(w) {
+  if (muted || !window.speechSynthesis || performance.now() - lastSay < 2500) return;
+  lastSay = performance.now();
+  try { const u = new SpeechSynthesisUtterance(w); u.rate = 1.15; u.pitch = 1.4; u.volume = 1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* no voice */ }
+}
 export function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* not supported */ } }

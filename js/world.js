@@ -444,7 +444,7 @@ export class World {
     this.root.add(new THREE.Points(fg, fm));
   }
 
-  // hay rustles while someone hides inside (a hint for the Chiclet); dt in s
+  // (haystacks could rustle when told something is inside; Baraf Jal has no hiding, so this stays still)
   update(t, occupied) {
     for (const f of this.anim) f(t);
     this.hay.forEach((h, i) => {

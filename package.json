@@ -1,9 +1,9 @@
 {
-  "name": "chiclet",
+  "name": "baraf-jal",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Chiclet - 3D multiplayer village tag game for phones",
+  "description": "Baraf Jal - 3D multiplayer freeze tag for phones",
   "scripts": {
     "start": "node server/server.js",
     "simtest": "node tools/simtest.js"

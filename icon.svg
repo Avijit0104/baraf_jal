@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs><radialGradient id="g" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#4a2a80"/><stop offset="1" stop-color="#160d2c"/></radialGradient></defs>
+  <defs><radialGradient id="g" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#2a5a9a"/><stop offset="1" stop-color="#0b1630"/></radialGradient></defs>
   <rect width="512" height="512" rx="110" fill="url(#g)"/>
-  <circle cx="256" cy="300" r="150" fill="none" stroke="#ff3b1f" stroke-width="22" opacity=".85"/>
-  <circle cx="256" cy="190" r="70" fill="#f0c4a2"/>
-  <path d="M186 180 q70 -90 140 0 q-10 -60 -70 -62 q-60 2 -70 62z" fill="#1d140f"/>
-  <rect x="196" y="250" width="120" height="130" rx="40" fill="#e63946"/>
-  <text x="256" y="470" font-family="Trebuchet MS, sans-serif" font-size="78" font-weight="900" font-style="italic" fill="#ffd23f" text-anchor="middle" stroke="#7a2340" stroke-width="6" paint-order="stroke">Chiclet</text>
+  <polygon points="256,70 380,150 396,300 300,400 212,400 116,300 132,150" fill="#cdeeff" opacity=".45" stroke="#eaf8ff" stroke-width="8"/>
+  <circle cx="256" cy="190" r="62" fill="#f0c4a2"/>
+  <path d="M194 182 q62 -80 124 0 q-9 -54 -62 -56 q-53 2 -62 56z" fill="#1d140f"/>
+  <rect x="204" y="246" width="104" height="116" rx="36" fill="#2a9df4"/>
+  <text x="256" y="476" font-family="Trebuchet MS, sans-serif" font-size="74" font-weight="900" font-style="italic" fill="#eaf8ff" text-anchor="middle" stroke="#1d4f8a" stroke-width="6" paint-order="stroke">Baraf Jal</text>
 </svg>

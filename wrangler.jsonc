@@ -1,10 +1,10 @@
 // Cloudflare deploy settings (free plan, no card). Static files come from the folders listed in .assetsignore's
 // complement; /ws is handled by worker.mjs with one Durable Object per room.
 {
-  "name": "chiclet",
+  "name": "baraf-jal",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
   "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": ["/ws", "/healthz", "/live"] },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ChicletRoom" }, { "name": "LIVE", "class_name": "ChicletLive" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChicletRoom"] }, { "tag": "v2", "new_sqlite_classes": ["ChicletLive"] }]
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "BarafRoom" }, { "name": "LIVE", "class_name": "BarafLive" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BarafRoom", "BarafLive"] }]
 }

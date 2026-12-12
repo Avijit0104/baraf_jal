@@ -53,4 +53,4 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => room.disconnect(id));
 });
 
-server.listen(PORT, () => console.log(`Chiclet on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Baraf Jal on http://localhost:${PORT}`));

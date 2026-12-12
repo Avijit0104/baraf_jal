@@ -1,5 +1,5 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1230; color: #fff;
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1a33; color: #fff;
   font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; }
 /* #app holds the whole game. On an upright phone that can't lock to landscape it is turned 90° (js/orient.js),
    so the game always shows sideways. The safe-area insets are turned with it. */
@@ -17,18 +17,18 @@ input, select { font: inherit; }
 .screen { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 16px;
   padding: max(12px, var(--sat)) max(12px, var(--sar)) max(12px, var(--sab)) max(12px, var(--sal)); }
 .screen.show { display: flex; }
-#loading { background: radial-gradient(circle at 50% 40%, #3b2366, #140c24); flex-direction: column; gap: 14px; }
+#loading { background: radial-gradient(circle at 50% 40%, #1d3b6e, #081022); flex-direction: column; gap: 14px; }
 .bar { width: min(320px, 70vw); width: min(320px, 70cqw); height: 12px; border-radius: 9px; background: #0006; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 3%; background: linear-gradient(90deg, #ffcf3a, #ff6b3d); border-radius: 9px; transition: width .3s; }
 
-.logo { font-size: clamp(44px, 9vw, 76px); font-size: clamp(44px, 9cqw, 76px); font-weight: 900; letter-spacing: 1px; line-height: 1; color: #ffd23f;
-  text-shadow: 0 4px 0 #e2532d, 0 8px 0 #7a2340, 0 10px 18px #0008; transform: rotate(-3deg); font-style: italic; }
+.logo { font-size: clamp(44px, 9vw, 76px); font-size: clamp(44px, 9cqw, 76px); font-weight: 900; letter-spacing: 1px; line-height: 1; color: #eaf8ff;
+  text-shadow: 0 4px 0 #4aa8e8, 0 8px 0 #1d4f8a, 0 10px 18px #0008; transform: rotate(-3deg); font-style: italic; }
 .tag { margin: 4px 0 14px; opacity: .9; text-shadow: 0 2px 4px #0009; }
 .credit { font-size: 12px; opacity: .75; margin: 10px 0 0; text-shadow: 0 1px 3px #000; }
 
 /* landing */
 #title { flex-direction: column; justify-content: space-between; align-items: center; text-align: center;
-  background: radial-gradient(ellipse at 50% 55%, transparent 25%, #160d2c99 65%, #160d2cee 100%); }
+  background: radial-gradient(ellipse at 50% 55%, transparent 25%, #0b163099 65%, #0b1630ee 100%); }
 .ttop, .tbottom { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #title .logo { font-size: clamp(56px, 11vw, 104px); font-size: clamp(56px, 11cqw, 104px); }
 #title .tag { margin: 10px 0 0; font-size: 16px; }
@@ -38,7 +38,7 @@ input, select { font: inherit; }
 
 /* main menu */
 #menu { flex-direction: column; justify-content: space-between; align-items: stretch; gap: 10px;
-  background: linear-gradient(180deg, #160d2cc4 0%, #160d2c33 26%, transparent 45%, #160d2c55 70%, #160d2cd9 100%); }
+  background: linear-gradient(180deg, #0b1630c4 0%, #0b163033 26%, transparent 45%, #0b163055 70%, #0b1630d9 100%); }
 .mtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .brand .logo { font-size: 46px; }
 .brand .tag { margin: 6px 0 0; font-size: 14px; }
@@ -48,7 +48,7 @@ input, select { font: inherit; }
 .pill:active { transform: scale(.95); }
 .fsicon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .mbottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-.card { width: min(320px, 40%); display: flex; flex-direction: column; gap: 8px; background: #1d1236d9; border: 2px solid #ffffff22;
+.card { width: min(320px, 40%); display: flex; flex-direction: column; gap: 8px; background: #10203fd9; border: 2px solid #ffffff22;
   border-radius: 18px; padding: 12px; box-shadow: 0 10px 30px #0008; }
 .mcredit { margin: 4px 0 0; }
 .fld { display: flex; flex-direction: column; font-size: 13px; gap: 4px; opacity: .95; }
@@ -73,10 +73,10 @@ input, select { font: inherit; }
 .link { background: none; color: #ffe08a; text-decoration: underline; padding: 6px 2px; font-size: 14px; }
 .msg { margin: 0; opacity: .9; font-size: 14px; min-height: 1em; } .msg.small { font-size: 12px; opacity: .7; }
 
-.panel { width: min(440px, 100%); max-height: 100%; overflow-y: auto; background: #1d1236ee; border: 2px solid #ffffff22; border-radius: 22px;
+.panel { width: min(440px, 100%); max-height: 100%; overflow-y: auto; background: #10203fee; border: 2px solid #ffffff22; border-radius: 22px;
   padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 50px #000a; }
 .panel.wide { width: min(560px, 100%); }
-.panel h2 { margin: 0; font-size: 24px; color: #ffd23f; } .panel h3 { margin: 6px 0 0; color: #ffd23f; }
+.panel h2 { margin: 0; font-size: 24px; color: #9fdcff; } .panel h3 { margin: 6px 0 0; color: #9fdcff; }
 #lobby { background: #0005; justify-content: flex-end; }
 #roomhead { text-align: center; } #roomhead small { opacity: .7; }
 #roomcode { font-size: 42px; font-weight: 900; letter-spacing: 8px; color: #ffd23f; }
@@ -97,6 +97,10 @@ input, select { font: inherit; }
 #clock { font-size: 26px; font-weight: 900; background: #0009; padding: 3px 16px; border-radius: 14px; display: inline-block; text-shadow: 0 2px 0 #000; }
 #sub { margin-top: 5px; font-size: 14px; font-weight: 700; text-shadow: 0 2px 3px #000; background: #0006; border-radius: 10px; padding: 2px 10px; display: inline-block; }
 #sub:empty { display: none; }
+#mine { margin-top: 4px; display: flex; justify-content: center; align-items: center; gap: 3px; }
+#mine i { font-style: normal; font-size: 17px; color: #ffffff44; text-shadow: 0 1px 2px #000; }
+#mine i.on { color: #7fd3ff; text-shadow: 0 0 8px #7fd3ff, 0 1px 2px #000; }
+#mine span { font-size: 11px; font-weight: 700; margin-left: 4px; background: #0006; border-radius: 8px; padding: 1px 6px; }
 #sub.hot { background: #e63946cc; animation: pulse .6s infinite alternate; }
 #board { position: absolute; top: max(8px, var(--sat)); left: max(8px, var(--sal)); font-size: 12px; background: #0008; border-radius: 12px; padding: 6px 8px; min-width: 128px; }
 #board div { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }

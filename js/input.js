@@ -1,5 +1,5 @@
 // Touch and keyboard input. Left half of the screen: a floating joystick. Right half: drag to turn the camera.
-// Buttons (sprint / dash / hide / call) are HTML elements wired in main.js through press().
+// Buttons (sprint / dash) are HTML elements wired in main.js.
 // Touch positions go through toApp() so they stay right when the game is shown turned sideways (orient.js).
 import { toApp, view } from './orient.js';
 export class Input {
@@ -30,8 +30,6 @@ export class Input {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === ' ') { this.actions.push('dash'); e.preventDefault(); }
-      if (k === 'e') this.actions.push('hide');
-      if (k === 'c' || k === 'enter') this.actions.push('call');
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => { this.keys.clear(); this.mx = this.mz = 0; this.sprintHeld = false; });

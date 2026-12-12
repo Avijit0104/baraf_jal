@@ -1,14 +1,16 @@
 // Bot brains. Each think() returns what the bot wants: a direction, whether to sprint, how fast (0..1),
-// and an optional action ('dash' | 'hide' | 'call'). The room moves the bot with the same physics as people.
-import { C, MAPS, PHASE, blocked, hideSpots } from './config.js';
+// and an optional action ('dash'). The room moves the bot with the same physics as people.
+// Runners flee the hunter and go to melt frozen friends when it looks safe enough; the hunter chases the
+// nearest runner it can freeze, and likes to guard frozen kids a little (rescuers come to them).
+import { C, MAPS, PHASE, blocked } from './config.js';
 
 const DIRS = Array.from({ length: 16 }, (_, i) => [Math.cos((i / 16) * Math.PI * 2), Math.sin((i / 16) * Math.PI * 2)]);
 const rand = (a, b) => a + Math.random() * (b - a);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function newBrain() {
-  return { skill: rand(0.72, 1), react: 0, dir: [0, 0], speed: 0, spr: false, think: 0, wander: null, wanderT: 0,
-    target: -1, targetT: 0, search: -1, searchT: 0, callDelay: rand(0.6, 3.5), hideGoal: -1, hideDur: 0, stuckT: 0, lastPos: null, avoid: null, avoidT: 0 };
+  return { skill: rand(0.72, 1), brave: rand(0.6, 1.2), dir: [0, 0], speed: 0, spr: false, think: 0, wander: null, wanderT: 0,
+    target: -1, rescue: -1, stuckT: 0, lastPos: null, avoid: null, avoidT: 0 };
 }
 
 // Pick the free direction that scores best. score(nx, nz) gets the point 3 m away in that direction.
@@ -27,6 +29,15 @@ function bestDir(p, mapId, score, prev) {
   return best || [0, 0];
 }
 
+// Head straight for a point when nothing is in the way, otherwise steer round.
+function towards(p, mapId, tx, tz, prev) {
+  if (!blocked(p.x, p.z, tx, tz, mapId, 0.1)) {
+    const L = Math.hypot(tx - p.x, tz - p.z) || 1;
+    return [(tx - p.x) / L, (tz - p.z) / L];
+  }
+  return bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - tx, nz - tz) * 2, prev);
+}
+
 export function think(room, p, dt) {
   const ai = p.ai;
   ai.think -= dt;
@@ -40,140 +51,95 @@ export function think(room, p, dt) {
   if (ai.avoidT > 0) { ai.avoidT -= dt; return { dir: ai.avoid, spr: ai.spr, speed: 1, act: null }; }
   if (ai.think > 0) return { dir: ai.dir, spr: ai.spr, speed: ai.speed, act: null };
   ai.think = 0.1;
-  const r = p.chic ? chiclet(room, p, ai) : runner(room, p, ai);
+  const r = room.phase !== PHASE.PLAY || p.ice ? { dir: [0, 0], spr: false, speed: 0, act: null } : p.hunter ? hunter(room, p, ai) : runner(room, p, ai);
   ai.dir = r.dir; ai.spr = r.spr; ai.speed = r.speed;
   return r;
 }
 
 function runner(room, p, ai) {
-  const ch = room.chicPlayer();
+  const h = room.hunter();
   const mapId = room.settings.map;
   const out = { dir: [0, 0], spr: false, speed: 0, act: null };
-  if (!ch) return out;
-  if (room.phase === PHASE.CALL) {
-    if (p.touched) { // done: drift away, ready for the next Chiclet
-      out.dir = bestDir(p, mapId, (nx, nz) => Math.hypot(nx - ch.x, nz - ch.z) * 0.5, ai.dir); out.speed = 0.55;
-      return out;
-    }
-    ai.react -= 0.1;
-    if (ai.react > 0) return out;
-    const lead = Math.min(0.5, dist(p, ch) / 10);
-    const tx = ch.x + ch.vx * lead, tz = ch.z + ch.vz * lead;
-    out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - tx, nz - tz) * 2, null);
-    out.spr = p.stam > 5; out.speed = 1;
-    return out;
-  }
-  const spots = hideSpots(mapId);
-  if (p.hidden >= 0) {
-    const s = spots[p.hidden], dc = dist(ch, s);
-    if (p.hideT > ai.hideDur || (dc < 5 && !ch.frozenT && Math.random() < 0.35 * ai.skill)) out.act = 'hide';
-    return out;
-  }
-  const d = dist(p, ch);
-  const safe = p.immuneT > 0 && p.immuneFrom === ch.id;
-  const threat = safe ? d + 2 : ch.frozenT > 0 ? d + 1 : d;
-  // head for a haystack to hide when the Chiclet is coming but not on top of us
-  if (ai.hideGoal >= 0) {
-    const s = spots[ai.hideGoal];
-    const taken = room.players.some((q) => q.hidden === ai.hideGoal);
-    if (taken || threat < 3.5 || p.hideCd > 0) ai.hideGoal = -1;
-    else {
-      const ds = dist(p, s);
-      if (ds < s.r + C.HIDE_R - 0.4) { out.act = 'hide'; ai.hideDur = rand(3, 7); ai.hideGoal = -1; return out; }
-      out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - s.x, nz - s.z) * 2 + Math.hypot(nx - ch.x, nz - ch.z) * 0.3, ai.dir);
-      out.spr = threat < 7 && p.stam > 20; out.speed = 1;
-      return out;
+  if (!h) return out;
+  const d = dist(p, h);
+  const counting = h.countT > 0;
+  // how dangerous the hunter is right now (safe kids and a counting hunter worry us less)
+  const threat = p.safeT > 0 ? d + 3 : counting ? d + 4 + h.countT * 2 : d;
+  // go and melt a frozen friend when the hunter is far enough from both of us
+  const frozen = room.players.filter((q) => q.ice && q !== p);
+  let goal = frozen.find((q) => q.id === ai.rescue) || null;
+  if (!goal || Math.random() < 0.05) {
+    goal = null;
+    let bs = Infinity;
+    for (const q of frozen) {
+      const dq = dist(p, q), dh = dist(h, q);
+      // nearer friends first, those about to melt anyway last, those the hunter is guarding much later
+      const s = dq + (q.iceT > C.MELT - 3 ? 20 : 0) - Math.min(dh, 10) * 0.6;
+      if (s < bs) { bs = s; goal = q; }
     }
   }
-  if (threat < 13 && threat > 5.5 && p.hideCd <= 0 && Math.random() < 0.05) {
-    let bi = -1, bd = 7;
-    spots.forEach((s, i) => {
-      if (room.players.some((q) => q.hidden === i)) return;
-      const ds = dist(p, s);
-      if (ds < bd && dist(ch, s) > ds + 2) { bd = ds; bi = i; }
-    });
-    if (bi >= 0) { ai.hideGoal = bi; return out; }
+  if (goal) {
+    const dq = dist(p, goal), dh = dist(h, goal);
+    const worth = (dh > 4.5 * ai.brave || counting || dq < 2.2 || (dq < 7 && d > 6 * ai.brave)) && threat > 2.8;
+    if (worth) {
+      ai.rescue = goal.id;
+      out.dir = towards(p, mapId, goal.x, goal.z, ai.dir);
+      out.spr = (dq > 4 || threat < 7) && p.stam > 15;
+      out.speed = 1;
+      return out;
+    }
+    ai.rescue = -1;
   }
   const reactAt = 12 * ai.skill + 3;
   if (threat < reactAt) {
-    // flee: away from where the Chiclet will be
+    // flee: away from where the hunter will be
     const lead = 0.5;
-    const cx = ch.x + ch.vx * lead, cz = ch.z + ch.vz * lead;
+    const cx = h.x + h.vx * lead, cz = h.z + h.vz * lead;
     out.dir = bestDir(p, mapId, (nx, nz) => Math.hypot(nx - cx, nz - cz), ai.dir);
-    out.spr = (threat < 5 || (ch.spr && threat < 8) || ch.dashT > 0) && p.stam > 3;
+    out.spr = (threat < 5 || (h.spr && threat < 8) || h.dashT > 0) && p.stam > 3;
     out.speed = 1;
     return out;
   }
-  // relaxed: stroll somewhere, keeping away from the Chiclet
+  // relaxed: stroll somewhere, keeping away from the hunter
   ai.wanderT -= 0.1;
   if (!ai.wander || ai.wanderT <= 0 || dist(p, ai.wander) < 1.2) {
     const m = MAPS[mapId];
     for (let k = 0; k < 8; k++) {
       const w = { x: rand(-m.W + 3, m.W - 3), z: rand(-m.D + 3, m.D - 3) };
-      if (dist(w, ch) > 12) { ai.wander = w; break; }
+      if (dist(w, h) > 12) { ai.wander = w; break; }
     }
     ai.wanderT = rand(2, 5);
   }
   if (ai.wander) {
     const w = ai.wander;
-    out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - w.x, nz - w.z) + Math.hypot(nx - ch.x, nz - ch.z) * 0.2, ai.dir);
+    out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - w.x, nz - w.z) + Math.hypot(nx - h.x, nz - h.z) * 0.2, ai.dir);
     out.speed = Math.random() < 0.02 ? 0 : 0.5;
   }
   return out;
 }
 
-function chiclet(room, p, ai) {
+function hunter(room, p, ai) {
   const mapId = room.settings.map;
   const out = { dir: [0, 0], spr: false, speed: 0, act: null };
-  if (room.phase === PHASE.CALL) {
-    // everyone must touch me: run from the crowd that has not touched yet
-    const chasers = room.players.filter((q) => q !== p && !q.touched);
-    if (!chasers.length) return out;
-    out.dir = bestDir(p, mapId, (nx, nz) => {
-      let s = 0;
-      for (const q of chasers) s += Math.min(12, Math.hypot(nx - q.x, nz - q.z));
-      return s / chasers.length;
-    }, ai.dir);
-    out.spr = p.stam > 3; out.speed = 1;
-    return out;
-  }
-  if (p.frozenT > 0) return out;
-  if (room.canCall()) {
-    ai.callDelay -= 0.1;
-    if (ai.callDelay <= 0) { out.act = 'call'; ai.callDelay = rand(0.6, 3.5); return out; }
-  }
-  const spots = hideSpots(mapId);
-  // choose who to chase (stick with the current target unless someone is clearly closer)
-  const prey = room.players.filter((q) => q !== p && q.hidden < 0 && !(q.immuneT > 0 && q.immuneFrom === p.id));
+  if (p.countT > 0) return out;
+  const prey = room.players.filter((q) => q !== p && !q.ice && q.safeT <= 0);
+  const frozen = room.players.filter((q) => q.ice);
+  // stick with the current target unless someone is clearly closer; kids one freeze from out look tastier
+  const val = (q) => dist(p, q) * (q.frozenRound === C.OUT_AT - 1 ? 0.8 : 1);
   const cur = room.players.find((q) => q.id === ai.target);
-  if (cur && cur.hidden >= 0 && ai.search < 0 && dist(p, cur) < 16 && Math.random() < 0.75 * ai.skill) { ai.search = cur.hidden; ai.searchT = 6; }
-  if (ai.search >= 0) {
-    const s = spots[ai.search];
-    ai.searchT -= 0.1;
-    if (ai.searchT <= 0 || !room.players.some((q) => q.hidden === ai.search)) ai.search = -1;
-    else {
-      out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - s.x, nz - s.z) * 2, ai.dir);
-      out.speed = dist(p, s) < s.r + C.SEARCH_R - 0.3 ? 0 : 1;
-      out.spr = dist(p, s) > 5 && p.stam > 30;
-      return out;
-    }
-  }
   let tgt = cur && prey.includes(cur) ? cur : null;
-  for (const q of prey) if (!tgt || dist(p, q) < dist(p, tgt) * 0.7) tgt = q;
+  for (const q of prey) if (!tgt || val(q) < val(tgt) * 0.7) tgt = q;
   if (!tgt) {
-    // nobody to chase (all hidden or safe): walk past the haystacks
-    const occupied = spots.map((s, i) => i).filter((i) => room.players.some((q) => q.hidden === i));
-    if (occupied.length && Math.random() < 0.3) { ai.search = occupied[(Math.random() * occupied.length) | 0]; ai.searchT = 7; }
+    // nobody to freeze right now (everyone frozen or just freed): stand near the frozen ones
+    const f = frozen[0];
+    if (f && dist(p, f) > 3) { out.dir = towards(p, mapId, f.x, f.z, ai.dir); out.speed = 0.6; }
     return out;
   }
   ai.target = tgt.id;
   const d = dist(p, tgt);
   const lead = Math.min(0.5, d / 10) * ai.skill * ai.skill;
   const tx = tgt.x + tgt.vx * lead, tz = tgt.z + tgt.vz * lead;
-  if (!blocked(p.x, p.z, tx, tz, mapId, 0.1)) {
-    const L = Math.hypot(tx - p.x, tz - p.z) || 1;
-    out.dir = [(tx - p.x) / L, (tz - p.z) / L];
-  } else out.dir = bestDir(p, mapId, (nx, nz) => -Math.hypot(nx - tx, nz - tz) * 2, ai.dir);
+  out.dir = towards(p, mapId, tx, tz, ai.dir);
   out.speed = 1;
   out.spr = (d < 6.5 && p.stam > 8) || (d < 3 && p.stam > 0);
   if (d < 2.6 && p.dashCd <= 0 && Math.random() < 0.3 * ai.skill) out.act = 'dash';

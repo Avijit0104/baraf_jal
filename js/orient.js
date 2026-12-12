@@ -1,5 +1,5 @@
 // Landscape play and full screen.
-// Chiclet is played sideways (landscape), like most phone action games.
+// Baraf Jal is played sideways (landscape), like most phone action games.
 //  - Where the browser allows it (Android Chrome and most Android browsers), the PLAY tap goes full screen
 //    and locks the screen to landscape.
 //  - Where it doesn't (iPhone Safari, or a phone with auto-rotate off), and the phone is held upright, the

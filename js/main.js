@@ -1,4 +1,4 @@
-// Chiclet — app flow: loading, menu (with a live 3D line-up of the kids), solo / online rooms, the match,
+// Baraf Jal — app flow: loading, menu (with a live 3D line-up of the kids), solo / online rooms, the match,
 // results. Rendering quality adjusts itself to keep phones smooth.
 import * as THREE from '../vendor/three.module.min.js';
 import { C, PHASE, SETTINGS, defaultSettings } from './shared/config.js';
@@ -15,8 +15,8 @@ const $ = (id) => document.getElementById(id);
 const screens = ['loading', 'title', 'menu', 'lobby', 'pause', 'result', 'how'];
 const show = (id) => { for (const s of screens) $(s).classList.toggle('show', s === id); };
 const store = {
-  get: (k, d) => { try { const v = localStorage.getItem('chiclet_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem('chiclet_' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+  get: (k, d) => { try { const v = localStorage.getItem('barafjal_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('barafjal_' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
 // ------------------------------------------------------------------ renderer + quality
@@ -213,7 +213,7 @@ function renderLobby() {
   const items = m.players.map((p) => `<li><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}</span><em>${CAST[p.char].name}${p.id === m.host ? ' · host' : ''}</em></li>`);
   for (let i = m.players.length; i < want; i++) items.push('<li><span>Bot</span><em>fills the seat</em></li>');
   $('plist').innerHTML = items.join('');
-  const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ matchTime: 'Match time', callAfter: 'Call button after', map: 'Map', players: 'Players' }[k]}
+  const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ matchTime: 'Match time', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
     <select data-k="${k}" ${host ? '' : 'disabled'}>${s.options.map((o) => `<option value="${o}" ${o === m.s[k] ? 'selected' : ''}>${s.label(o)}</option>`).join('')}</select></label>`).join('');
   $('settings').innerHTML = sel;
   for (const el of $('settings').querySelectorAll('select')) el.onchange = () => {
@@ -228,8 +228,8 @@ $('start').onclick = () => { sfx.unlock(); conn && conn.send({ t: 'start' }); };
 $('leave').onclick = () => leaveAll();
 $('share').onclick = async () => {
   const url = location.origin + location.pathname + '?room=' + lobby.code;
-  const text = `Play Chiclet with me! Room ${lobby.code}`;
-  try { if (navigator.share) await navigator.share({ title: 'Chiclet', text, url }); else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied!'; } } catch { /* cancelled */ }
+  const text = `Play Baraf Jal with me! Room ${lobby.code}`;
+  try { if (navigator.share) await navigator.share({ title: 'Baraf Jal', text, url }); else { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copied!'; } } catch { /* cancelled */ }
 };
 
 // ------------------------------------------------------------------ the match
@@ -246,8 +246,8 @@ function endGame() { if (game) { game.dispose(); game = null; } }
 
 function showResults(r) {
   if (!game) return;
-  const rows = r.list.map((p, i) => `<tr class="${p.id === myId ? 'me' : ''}"><td>${i + 1}</td><td>${esc(p.name)}${p.bot ? ' 🤖' : ''}</td><td>${p.pts}</td><td>${p.chicTime}s</td><td>${p.catches}</td><td class="sc">${p.score}</td></tr>`);
-  $('restable').innerHTML = '<tr><th>#</th><th>Kid</th><th>Bonus</th><th>Chiclet time</th><th>Catches</th><th>Score</th></tr>' + rows.join('');
+  const rows = r.list.map((p, i) => `<tr class="${p.id === myId ? 'me' : ''}"><td>${i + 1}</td><td>${esc(p.name)}${p.bot ? ' 🤖' : ''}</td><td>${p.timesFrozen}</td><td>${p.thaws}</td><td>${p.freezes}</td><td>${p.huntTime}s</td><td class="sc">${p.score}</td></tr>`);
+  $('restable').innerHTML = '<tr><th>#</th><th>Kid</th><th>Frozen</th><th>Melted</th><th>Froze</th><th>Hunter</th><th>Points</th></tr>' + rows.join('');
   const me = r.list.findIndex((p) => p.id === myId);
   $('restitle').textContent = me === 0 ? 'You win!' : me > 0 ? `You came ${me + 1}${['st', 'nd', 'rd'][me] || 'th'}` : 'Match over';
   $('titles').innerHTML = r.titles.map((t) => { const p = r.list.find((x) => x.id === t.id); return `<div><b>${t.title}</b>${esc(p ? p.name : '')} · ${t.why}</div>`; }).join('');
@@ -272,8 +272,6 @@ const hold = (el, on, off) => {
 };
 hold($('bsprint'), () => { input.sprintHeld = true; }, () => { input.sprintHeld = false; });
 hold($('bdash'), () => input.actions.push('dash'));
-hold($('bhide'), () => input.actions.push('hide'));
-hold($('bcall'), () => input.actions.push('call'));
 
 // ------------------------------------------------------------------ loop
 let last = performance.now(), acc = 0, frames = 0, worst = 0, slowT = 0, fastT = 0;

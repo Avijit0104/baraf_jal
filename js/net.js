@@ -29,7 +29,7 @@ export class LocalConn {
 }
 
 export function clientId() {
-  let id = sessionStorage.getItem('chiclet_cid');
-  if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('chiclet_cid', id); }
+  let id = sessionStorage.getItem('barafjal_cid');
+  if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('barafjal_cid', id); }
   return id;
 }

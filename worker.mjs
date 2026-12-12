@@ -1,8 +1,8 @@
-// Chiclet on Cloudflare Workers (free plan). Static files are served from the assets; /ws goes to one
+// Baraf Jal on Cloudflare Workers (free plan). Static files are served from the assets; /ws goes to one
 // Durable Object per room (named by its code), which runs the same Room code as server/server.js.
 // The object stays awake only while a room has people in it: an empty room stops its timer and closes.
 // /live tells the Friend's Night hub how many people are playing: each room reports its head count to one
-// small ChicletLive object, which adds them up.
+// small BarafLive object, which adds them up.
 import { DurableObject } from 'cloudflare:workers';
 import { Room, makeCode } from './js/shared/room.js';
 
@@ -43,7 +43,7 @@ export default {
 
 const IDLE_MS = 15 * 60_000; // lobbies and finished rooms close after 15 min without a match
 
-export class ChicletRoom extends DurableObject {
+export class BarafRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.room = null;
@@ -76,7 +76,7 @@ export class ChicletRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  // Tell ChicletLive how many people are in this room, when it changes (or every minute, so it isn't dropped).
+  // Tell BarafLive how many people are in this room, when it changes (or every minute, so it isn't dropped).
   report(beat = false) {
     const players = this.room ? this.room.humans().length : 0;
     if (!beat && players === this.reported) return;
@@ -100,7 +100,7 @@ export class ChicletRoom extends DurableObject {
 
 // Adds up the rooms' head counts for /live. Each report is kept in storage with its time, so the count
 // survives this object being put to sleep; reports that stop coming in fall out after LIVE_STALE_MS.
-export class ChicletLive extends DurableObject {
+export class BarafLive extends DurableObject {
   async fetch(request) {
     const now = Date.now();
     if (request.method === 'POST') {

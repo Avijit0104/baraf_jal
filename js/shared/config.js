@@ -1,44 +1,44 @@
-// Chiclet — shared rules, numbers and maps. Used by the server (rooms), solo play in the browser, and the
+// Baraf Jal — shared rules, numbers and maps. Used by the server (rooms), solo play in the browser, and the
 // client's own movement prediction, so everyone moves and collides exactly the same way.
 
 export const C = {
   TICK: 1 / 20,          // simulation / snapshot rate (s)
   PR: 0.38,              // player radius for collisions (m)
   RUN: 4.6,              // normal running speed (m/s)
-  CHIC_RUN: 4.7,         // the Chiclet runs a touch faster, so catching is possible
+  HUNT_RUN: 4.6,         // the hunter runs as fast as everyone (the dash is its edge)
   SPRINT: 6.6,           // sprint speed while the stamina bar lasts
   STAM_MAX: 100,
   STAM_DRAIN: 26,        // per second while sprinting (about 4 s from full)
   STAM_REGEN: 17,        // per second after STAM_DELAY without sprinting
   STAM_DELAY: 0.8,
   STAM_MIN: 12,          // needed to start a sprint again once empty
-  DASH_SPEED: 12.5,      // the Chiclet's dash
+  DASH_SPEED: 12.5,      // the hunter's dash
   DASH_TIME: 0.22,
   DASH_CD: 6,
   TAG_R: 1.0,            // centre-to-centre distance that counts as a touch
-  FREEZE: 2,             // a new Chiclet stands still this long (counting) after being caught
-  NO_TAGBACK: 3,         // the player who just passed the Chiclet on cannot be caught back for this long
-  CALL_TIME: 15,         // the "Chiclet!" call phase lasts at most this long
-  CALL_FREEZE: 4,        // after a call everyone is close, so the new Chiclet waits longer
-  START_FREEZE: 3,       // the first Chiclet counts this long at kick-off
+  THAW_R: 1.15,          // a friend this close frees a frozen kid
+  START_COUNT: 4,        // the first hunter counts this long after the 3-2-1 (everyone else runs)
+  ROUND_COUNT: 5,        // a new hunter counts this long at the start of each round
   COUNTDOWN: 3,
-  HIDE_R: 1.9,           // how close you must be to a haystack to hide in it
-  HIDE_MAX: 8,           // pushed out after this long
-  HIDE_CD: 10,           // per player, before hiding again
-  SEARCH_R: 1.75,        // the Chiclet standing this close to an occupied haystack...
-  SEARCH_TIME: 1.0,      // ...for this long finds (and catches) whoever is inside
+  OUT_AT: 3,             // frozen this many times in one round = out, and the next hunter
+  FREEZE_CD: 1.2,        // after each freeze the hunter's hands need this long before the next (no freezing a huddle at once)
+  THAW_SAFE: 2,          // a freed kid cannot be frozen again for this long
+  MELT: 15,              // ice melts by itself after this long (nobody waits forever)
+  ROUND_BREAK: 2.5,      // the pause between rounds (banner, everyone thaws)
   // scoring
-  PTS_CATCH: 3,
-  PTS_FIRST_TOUCH: 2,
-  PTS_CALL_SEC: 1,       // the Chiclet, per second untouched-by-everyone during a call
-  CHIC_SEC_PER_POINT: 2, // final score loses 1 point for every 2 s spent as the Chiclet
+  PTS_SURVIVE_SEC: 5,    // a runner earns 1 point for every 5 s on their feet (not frozen)
+  PTS_FREEZE: 1,         // hunter: each freeze
+  PTS_KNOCKOUT: 3,       // hunter: extra for the freeze that knocks someone out
+  PTS_SWEEP: 3,          // hunter: everyone frozen at once
+  PTS_THAW: 2,           // runner: free a frozen friend
+  PTS_OUT: -5,           // runner: knocked out (frozen 3 times in a round)
   MIN_PLAYERS: 4,
   MAX_PLAYERS: 8,
 };
 
 export const SETTINGS = {
   matchTime: { options: [180, 300, 480], def: 300, label: (v) => v / 60 + ' min' },
-  callAfter: { options: [45, 60, 90, 120], def: 60, label: (v) => v + ' s' },
+  roundTime: { options: [60, 90, 120], def: 90, label: (v) => v + ' s' },
   map: { options: ['day', 'night'], def: 'day', label: (v) => (v === 'day' ? 'Village day' : 'Lantern night') },
   players: { options: [4, 5, 6, 7, 8], def: 6, label: (v) => v + ' players' },
 };
@@ -51,11 +51,9 @@ export function cleanSettings(s = {}) {
   return out;
 }
 
-export const finalScore = (pts, chicTime) => pts - Math.floor(chicTime / C.CHIC_SEC_PER_POINT);
-
 // ------------------------------------------------------------------------------------------------ maps
 // Field: x in [-W, W], z in [-D, D], fenced. Obstacles: circles {x,z,r} and boxes {x,z,hw,hd}.
-// `t` decides how it is drawn (world.js); `hide: true` marks the haystacks you can hide in.
+// `t` decides how it is drawn (world.js). Haystacks are just in the way here (no hiding in Baraf Jal).
 const pond = (x, z, rx, rz) => {
   const o = { t: 'pond', x, z, rx, rz, parts: [] };
   const n = Math.max(3, Math.round(rx / rz * 2) + 1);
@@ -76,10 +74,10 @@ export const MAPS = {
       { t: 'tree', x: -5, z: 11.5, r: 0.6, s: 1.0 },
       { t: 'tree', x: 9, z: -11, r: 0.65, s: 1.05 },
       { t: 'banyan', x: 1, z: -1, r: 1.25, s: 1.0 },
-      { t: 'hay', x: -19, z: 6, r: 1.45, hide: true },
-      { t: 'hay', x: 19, z: -6, r: 1.45, hide: true },
-      { t: 'hay', x: 4, z: -15.5, r: 1.45, hide: true },
-      { t: 'hay', x: -3.5, z: 15.5, r: 1.45, hide: true },
+      { t: 'hay', x: -19, z: 6, r: 1.45 },
+      { t: 'hay', x: 19, z: -6, r: 1.45 },
+      { t: 'hay', x: 4, z: -15.5, r: 1.45 },
+      { t: 'hay', x: -3.5, z: 15.5, r: 1.45 },
       { t: 'well', x: 9, z: 4, r: 1.15 },
       pond(-11, 2, 4.2, 2.4),
       { t: 'pots', x: 13, z: -2, r: 0.8 },
@@ -100,10 +98,10 @@ export const MAPS = {
       { t: 'tree', x: 16, z: -10, r: 0.8, s: 1.3 },
       { t: 'tree', x: 8, z: 13, r: 0.6, s: 1.0 },
       { t: 'banyan', x: -9, z: -8, r: 1.2, s: 0.95 },
-      { t: 'hay', x: -20, z: -4, r: 1.45, hide: true },
-      { t: 'hay', x: 20, z: 5, r: 1.45, hide: true },
-      { t: 'hay', x: -5, z: -15.5, r: 1.45, hide: true },
-      { t: 'hay', x: 6, z: 15.5, r: 1.45, hide: true },
+      { t: 'hay', x: -20, z: -4, r: 1.45 },
+      { t: 'hay', x: 20, z: 5, r: 1.45 },
+      { t: 'hay', x: -5, z: -15.5, r: 1.45 },
+      { t: 'hay', x: 6, z: 15.5, r: 1.45 },
       { t: 'well', x: 11, z: -3, r: 1.15 },
       pond(-2, 11, 3.6, 2.2),
       { t: 'pots', x: -12, z: 3, r: 0.8 },
@@ -135,7 +133,6 @@ export function shapes(mapId) {
   return (shapeCache[mapId] = out);
 }
 
-export const hideSpots = (mapId) => MAPS[mapId].obstacles.filter((o) => o.hide);
 
 // Push a point (radius PR) out of every obstacle and keep it inside the fence. Mutates p {x, z}.
 export function collide(p, mapId, r = C.PR) {
@@ -179,10 +176,10 @@ export function blocked(ax, az, bx, bz, mapId, pad = 0.2) {
 }
 
 // Speed a player may move at, given their state.
-export function maxSpeed(isChic, sprinting, dashing) {
+export function maxSpeed(isHunter, sprinting, dashing) {
   if (dashing) return C.DASH_SPEED;
   if (sprinting) return C.SPRINT;
-  return isChic ? C.CHIC_RUN : C.RUN;
+  return isHunter ? C.HUNT_RUN : C.RUN;
 }
 
 // Stamina update shared by client prediction and the server. st: {stam, stamT, spr}; wantSprint, moving: bool
@@ -195,9 +192,11 @@ export function stepStamina(st, wantSprint, moving, dt) {
   return st.spr;
 }
 
-export const PHASE = { LOBBY: 0, COUNT: 1, PLAY: 2, CALL: 3, END: 4 };
+// BREAK: the short pause between rounds (everyone thaws, the new hunter is named)
+export const PHASE = { LOBBY: 0, COUNT: 1, PLAY: 2, BREAK: 3, END: 4 };
 
 // Player flag bits in snapshots
-export const F = { CHIC: 1, FROZEN: 2, HIDDEN: 4, SPRINT: 8, DASH: 16, IMMUNE: 32, CAUGHT: 64, TOUCHED: 128, BOT: 256, CANCALL: 512, AWAY: 1024 };
+// HUNT: the hunter; STILL: can't move (the hunter counting, or the 3-2-1); ICE: frozen; SAFE: just freed
+export const F = { HUNT: 1, STILL: 2, ICE: 4, SPRINT: 8, DASH: 16, SAFE: 32, BOT: 256, AWAY: 1024 };
 
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

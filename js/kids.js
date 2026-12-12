@@ -134,7 +134,7 @@ function kidMaterial(B, night) {
   const u = m.userData.u = {
     mapBody: { value: B.maps.body }, mapEye: { value: B.maps.eye }, mapHair: { value: B.maps.hair },
     rimCol: { value: new THREE.Color(night ? 0x9fb8ff : 0xfff1d6) }, rimAmt: { value: night ? 0.55 : 0.4 },
-    glowCol: { value: new THREE.Color(0xff3b1f) }, glowAmt: { value: 0 },
+    glowCol: { value: new THREE.Color(0xff3b1f) }, glowAmt: { value: 0 }, iceAmt: { value: 0 },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -147,7 +147,7 @@ vUv2 = aUv; vCol = aCol; vCol2 = aCol2; vPat = aPat; vRest = position;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D mapBody; uniform sampler2D mapEye; uniform sampler2D mapHair;
-uniform vec3 rimCol; uniform float rimAmt; uniform vec3 glowCol; uniform float glowAmt;
+uniform vec3 rimCol; uniform float rimAmt; uniform vec3 glowCol; uniform float glowAmt; uniform float iceAmt;
 varying vec2 vUv2; varying vec3 vCol; varying vec3 vCol2; varying vec2 vPat; varying vec3 vRest;
 float aaStep(float e, float x) { float w = fwidth(x) * 0.75 + 1e-4; return smoothstep(e - w, e + w, x); }`)
       .replace('#include <map_fragment>', `
@@ -170,6 +170,9 @@ diffuseColor.rgb *= base;`)
 float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
 outgoingLight += rimCol * rim * rimAmt * (pid > 10.5 && pid < 11.5 ? 0.0 : 1.0);
 outgoingLight += glowCol * (rim * 1.6 + 0.12) * glowAmt;
+// frozen: turned to pale blue ice, with a bright frosty rim (Baraf Jal)
+float lum = dot(outgoingLight, vec3(0.3, 0.55, 0.15));
+outgoingLight = mix(outgoingLight, vec3(0.55, 0.82, 1.0) * (0.45 + lum * 0.9) + vec3(0.75, 0.92, 1.0) * rim * 0.9, iceAmt * 0.78);
 #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'kid-toon';
@@ -252,7 +255,7 @@ export class Kid {
     this.glow = 0;
   }
 
-  // play a one-off clip: 'jab' (touch), 'shout' (calling Chiclet), 'hit' (caught), 'wave'
+  // play a one-off clip: 'jab' (touch), 'shout', 'hit' (caught), 'wave'
   play(k, upperOnly = true, speed = 1) {
     const a = this.act[k];
     if (!a) return;
@@ -260,9 +263,13 @@ export class Kid {
     this.once = k; this.onceUpper = upperOnly; this.onceT = a.dur / speed;
   }
 
-  // s: { speed, sprint, dance, crouch, glow (0..1), t }
+  // s: { speed, sprint, dance, crouch, glow (0..1), ice (0..1), t }. A frozen kid (ice) stops in its pose.
   update(dt, s) {
     const A = this.act;
+    const ice = s.ice || 0;
+    this.ice = (this.ice || 0) + (ice - (this.ice || 0)) * Math.min(1, dt * 8);
+    this.mat.userData.u.iceAmt.value = this.ice;
+    if (ice > 0.5) return; // frozen mid-run: keep the pose, no animation
     const sp = s.speed || 0;
     this.onceT -= dt;
     if (this.onceT <= 0) this.once = null;
@@ -282,7 +289,7 @@ export class Kid {
     ts(A.jog, Math.max(0.75, Math.min(1.45, sp / 3.6)));
     ts(A.sprint, Math.max(0.8, Math.min(1.3, sp / 6.2)));
     this.mixer.update(dt);
-    // the Chiclet glows (pulsing)
+    // the hunter glows (pulsing)
     const g = s.glow || 0;
     this.glow += (g - this.glow) * Math.min(1, dt * 6);
     this.mat.userData.u.glowAmt.value = this.glow * (0.75 + 0.25 * Math.sin((s.t || 0) * 6));
