@@ -144,6 +144,11 @@ export class Game {
         this.banner(String(s), (h && h.id === this.myId ? 'You are the hunter' : (h ? h.name + ' is the hunter' : '')) + ` · Round ${m.rd} of ${m.of}`, 1.05);
       }
     } else this.lastCount = 0;
+    // the last 10 seconds of a round tick, so the end feels close
+    if (m.ph === PHASE.PLAY) {
+      const left = Math.ceil(m.rl / 10);
+      if (left <= 10 && left > 0 && left !== this.lastTick) { this.lastTick = left; sfx.tick(); }
+    }
   }
 
   name(id) { const e = this.ents.get(id); return e ? (id === this.myId ? 'You' : e.name) : '?'; }
