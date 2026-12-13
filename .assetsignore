@@ -12,3 +12,4 @@ worker.mjs
 .assetsignore
 .gitignore
 .wrangler
+docs

@@ -4,6 +4,12 @@ Freeze tag (*baraf pani*) in a 3D village, for phones. 4–8 players; bots fill 
 
 *Created by Avijit Bose*
 
+**Play now:** https://baraf-jal.avibose000.workers.dev (also on the [Friend's Night](https://friends-night.avibose000.workers.dev) hub)
+
+| Title | Menu | In a round |
+|---|---|---|
+| ![Title screen](docs/screenshots/1-title.webp) | ![Menu with the kids](docs/screenshots/2-menu.webp) | ![Playing as the hunter](docs/screenshots/3-play.webp) |
+
 ## How to play
 - **Rounds.** A match is 5 rounds (3, 5 or 7 in the lobby) of up to 3 minutes (2, 3 or 4). Every round starts with a 3-2-1, then the **hunter** (glowing red, red ring) counts 3 seconds while everyone else runs. The first hunter is random.
 - **Baraf!** A touch from the hunter turns you to ice. You can't move.
@@ -48,7 +54,7 @@ node tools/simtest.js   # headless bot matches: how often freezes, rescues and r
 ```
 
 ## Deploy (Cloudflare Workers, free, no card)
-Not deployed yet: this was built in a cloud session with no access to the Cloudflare account. Two ways, same as Chiclet:
+Live since 2026-12-13 at https://baraf-jal.avibose000.workers.dev, connected with way A below (every push to `main` redeploys). Two ways, same as Chiclet:
 
 **A. Deploy on every push (recommended).**
 1. Cloudflare dashboard → Workers & Pages → Create → Import a repository → GitHub → `Avijit0104/baraf_jal`.

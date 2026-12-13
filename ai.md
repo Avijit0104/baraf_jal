@@ -17,4 +17,5 @@ Owner: **Avijit Bose**. Read `../ai.md` and `C:\claude_work\SKILLS-AND-RULES.md`
 ## Status (2026-12-12, night)
 Built in one cloud session; on GitHub `main` (and branch `main-1yttvk`).
 Checked: `npm test` (14 pass); simtest (a freeze every ~10 s, rounds of 1–2.5 min, both hunter and runner round wins); headless Chromium at 812×375 and 667×375: landing, menu, lobby, solo matches on both maps (3-2-1, freezing, ice, rescue fill, shield, ghosts, round banners, minimap, results), no console errors; an online room on the Node server over WebSocket (two clients, ~20 snapshots/s, `/live`); `wrangler deploy --dry-run` bundles.
-**NOT checked:** real phones / FPS, a human-played online match, the Cloudflare deploy (needs the owner's account: steps in README), the Friend's Night hub card.
+**Live (2026-12-13):** Cloudflare Workers Builds connected to this repo (worker `baraf-jal`, push to `main` = live) at https://baraf-jal.avibose000.workers.dev; first build passed, `/live` answers `{"rooms":0,"players":0}`, title, menu and a solo round load in desktop Chrome. Screenshots in `docs/screenshots/` (kept out of the deploy by `.assetsignore`). Friend's Night card added the same day.
+**NOT checked:** real phones / FPS, a human-played online match.
