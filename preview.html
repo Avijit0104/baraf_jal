@@ -203,6 +203,7 @@
 <script>
 // layout preview only (no 3D): ?s=title|menu|lobby|room
 const q = new URLSearchParams(location.search), sc = q.get('s') || 'menu';
+if (q.get('h')) { const a = document.getElementById('app'); a.style.width = (q.get('w') || 812) + 'px'; a.style.height = q.get('h') + 'px'; a.style.outline = '2px solid red'; }
 document.getElementById('loading').classList.remove('show');
 const id = sc === 'room' ? 'lobby' : sc;
 document.getElementById(id).classList.add('show');
