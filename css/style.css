@@ -306,3 +306,6 @@ input, select { font: inherit; }
 }
 @container app (max-height: 360px) { .ctitle, .or, .mcredit { display: none; } .brand .tag { display: none; } }
 @container app (orientation: portrait) { .lpanel { grid-template-columns: 1fr; width: 100%; } #lobby { justify-content: center; } }
+/* bigger logo on the start page */
+.brand .logo.bouncy { font-size: 60px; }
+@container app (max-height: 460px) { .brand .logo.bouncy { font-size: 46px; } }
