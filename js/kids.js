@@ -6,6 +6,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { CAST } from './shared/cast.js';
+import { makeHair, headFrame } from './hair.js';
+import { chestFlattener } from './shape.js';
 
 const CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', jog: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', jump: 'Jump_Loop',
   jab: 'Punch_Jab', hit: 'Hit_Chest', dance: 'Dance_Loop', crouch: 'Crouch_Idle_Loop', shout: 'Spell_Simple_Shoot',
@@ -74,7 +76,8 @@ function makeGradient() {
 const hex = (c) => new THREE.Color(c);
 function partList(c) {
   const parts = [[c.body || 'Body', PAT_BODY, hex(c.skin).multiplyScalar(SKIN_BRIGHT), hex(0), 0],
-    ['Eyes', PAT_EYE, hex(0xffffff), hex(0), 0], ['Brows', PAT_NOLINE, hex(c.brows), hex(0), 0], [c.hair[0], PAT_HAIR, hex(c.hair[1]).multiplyScalar(2.2), hex(0), 0]];
+    ['Eyes', PAT_EYE, hex(0xffffff), hex(0), 0], ['Brows', PAT_NOLINE, hex(c.brows), hex(0), 0]];
+  if (c.hair) parts.push([c.hair[0], PAT_HAIR, hex(c.hair[1]).multiplyScalar(2.2), hex(0), 0]);
   for (const [k, v] of Object.entries(c.pieces)) parts.push([k, PAT[v[2]] || 0, hex(v[0]), hex(v[1] || v[0]), v[3] || 10]);
   return parts;
 }
@@ -90,9 +93,13 @@ function mergedGeometry(ci) {
   const pos = [], nor = [], uv = [], si = [], sw = [], col = [], col2 = [], pat = [], idx = [];
   let base = 0;
   const v = new THREE.Vector3(), n = new THREE.Vector3();
+  const range = {};
   for (const [name, p, ca, cb, sc] of partList(c)) {
-    const m = B.meshes[name];
+    // 'girl.Kameez': a piece from the other model file (same skeleton, same bone names)
+    const [bn0, mn] = name.includes('.') ? name.split('.') : [c.base, name];
+    const m = lib.bases[bn0] && lib.bases[bn0].meshes[mn];
     if (!m) { console.warn('missing piece', name); continue; }
+    range[name] = [base, base + m.geometry.attributes.position.count, idx.length];
     const gm = m.geometry;
     // a matrix taking this piece's vertices into the reference body's bind space (pieces may carry their own
     // quantization transform in their bind matrices)
@@ -114,6 +121,7 @@ function mergedGeometry(ci) {
     else for (let i = 0; i < P.count; i++) idx.push(base + i);
     base += P.count;
   }
+  shapeKid(c, ref, refBones, range, { pos, nor, uv, si, sw, col, col2, pat, idx });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -123,9 +131,43 @@ function mergedGeometry(ci) {
   g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aCol2', new THREE.Float32BufferAttribute(col2, 3));
   g.setAttribute('aPat', new THREE.Float32BufferAttribute(pat, 2));
-  g.setIndex(base > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+  g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   return (lib.geo[ci] = { g, ref });
+}
+
+// a kid's shape and hair: flatten the chest (the base body is a grown woman's), then make the hair from the
+// head (js/hair.js), so it always fits: short crops for boys, plaits, a ponytail and ribbons for girls
+function shapeKid(c, ref, refBones, range, A) {
+  const bodyName = c.body || 'Body';
+  const [b0, b1, i0] = range[bodyName];
+  const bodyIdx = [];
+  const i1 = range.Eyes ? range.Eyes[2] : A.idx.length;
+  for (let i = i0; i < i1; i++) bodyIdx.push(A.idx[i] - b0);
+  const eye = [0, 0, 0];
+  if (range.Eyes) {
+    const [e0, e1] = range.Eyes;
+    for (let i = e0; i < e1; i++) for (let k = 0; k < 3; k++) eye[k] += A.pos[i * 3 + k] / (e1 - e0);
+  }
+  const body = { pos: A.pos.slice(b0 * 3, b1 * 3), nor: A.nor.slice(b0 * 3, b1 * 3), idx: bodyIdx,
+    si: A.si.slice(b0 * 4, b1 * 4), sw: A.sw.slice(b0 * 4, b1 * 4), bones: refBones, eye };
+  const H = headFrame(body);
+  const flat = chestFlattener(body, H.dom, refBones, H.f);
+  for (let i = 0; i < A.pos.length; i += 3) A.pos[i + 2] = flat(A.pos[i], A.pos[i + 1], A.pos[i + 2]);
+  if (!c.hairdo) return;
+  body.pos = A.pos.slice(b0 * 3, b1 * 3);
+  for (const part of makeHair(body, c.hairdo)) {
+    const start = A.pos.length / 3, ca = hex(part.color);
+    for (let i = 0; i < part.pos.length / 3; i++) {
+      A.pos.push(part.pos[i * 3], part.pos[i * 3 + 1], part.pos[i * 3 + 2]);
+      A.nor.push(part.nor[i * 3], part.nor[i * 3 + 1], part.nor[i * 3 + 2]);
+      A.uv.push(0, 0);
+      A.si.push(part.si[i * 4], part.si[i * 4 + 1], part.si[i * 4 + 2], part.si[i * 4 + 3]);
+      A.sw.push(part.sw[i * 4], part.sw[i * 4 + 1], part.sw[i * 4 + 2], part.sw[i * 4 + 3]);
+      A.col.push(ca.r, ca.g, ca.b); A.col2.push(ca.r, ca.g, ca.b); A.pat.push(0, 10);
+    }
+    for (const k of part.idx) A.idx.push(start + k);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ materials
