@@ -30,8 +30,9 @@
 
 <!-- landing: the first tap goes full screen and sideways where the phone allows it -->
 <div id="title" class="screen">
+  <div class="fx" aria-hidden="true"><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i></div>
   <div class="ttop">
-    <div class="logo">Baraf Jal</div>
+    <div class="logo bouncy" aria-label="Baraf Jal"><span>B</span><span>a</span><span>r</span><span>a</span><span>f</span><span class="sp"> </span><span>J</span><span>a</span><span>l</span></div>
     <p class="tag">Freeze tag in the village, for 4 to 8 friends</p>
     <div class="steps">
       <div><b>Baraf!</b><span>The hunter's touch<br>turns you to ice</span></div>
@@ -48,9 +49,10 @@
 
 <!-- main menu: logo and settings on top, the kids in the middle, your kid and the play buttons below -->
 <div id="menu" class="screen">
+  <div class="fx" aria-hidden="true"><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i><i>❄</i></div>
   <div class="mtop">
     <div class="brand">
-      <div class="logo">Baraf Jal</div>
+      <div class="logo bouncy" aria-label="Baraf Jal"><span>B</span><span>a</span><span>r</span><span>a</span><span>f</span><span class="sp"> </span><span>J</span><span>a</span><span>l</span></div>
       <p class="tag">Freeze tag in the village. Melt your friends!</p>
       <p class="credit mcredit">Created by Avijit Bose</p>
     </div>
@@ -62,20 +64,26 @@
     </div>
   </div>
   <div class="mbottom">
-    <div class="card">
-      <label class="fld">Your name <input id="name" maxlength="14" autocomplete="off" placeholder="Your name"></label>
+    <div class="card me">
+      <div class="ctitle"><span class="num">1</span>Who are you?</div>
+      <div class="namebox">
+        <input id="name" maxlength="14" autocomplete="off" placeholder="Type your name" aria-label="Your name">
+        <button id="dice" class="dice" aria-label="Pick a random name" title="Random name">🎲</button>
+      </div>
       <div class="picker">
-        <button id="prevc" class="round">‹</button>
+        <button id="prevc" class="round" aria-label="Previous kid">‹</button>
         <div><b id="cname">Bablu</b><small>Your kid</small></div>
-        <button id="nextc" class="round">›</button>
+        <button id="nextc" class="round" aria-label="Next kid">›</button>
       </div>
     </div>
-    <div class="card">
-      <button id="solo" class="btn big">Play with bots</button>
-      <button id="create" class="btn">Create a room for friends</button>
+    <div class="card go">
+      <div class="ctitle"><span class="num">2</span>Let's play!</div>
+      <button id="solo" class="btn big play"><span class="pico">▶</span><span class="ptxt">PLAY NOW<small>with bots, right away</small></span></button>
+      <div class="or"><span>or with friends</span></div>
+      <button id="create" class="btn friends">Create a room</button>
       <div id="joinrow" class="row join">
-        <input id="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Room code">
-        <button id="join" class="btn ghost">Join room</button>
+        <input id="code" maxlength="4" placeholder="Friend's code" autocomplete="off" aria-label="Room code">
+        <button id="join" class="btn ghost">Join</button>
       </div>
       <p id="menumsg" class="msg"></p>
     </div>
@@ -84,19 +92,29 @@
 
 <!-- solo settings + room lobby share this panel -->
 <div id="lobby" class="screen">
-  <div class="panel">
-    <div id="roomhead"><small>Room code</small><div id="roomcode">----</div>
-      <button id="share" class="btn small ghost">Share invite</button></div>
-    <h2 id="lobbytitle">Play with bots</h2>
-    <ul id="plist"></ul>
-    <div id="settings"></div>
-    <div class="picker small">
-      <button id="lprevc" class="round">‹</button><div><b id="lcname">Bablu</b><small>Your kid</small></div><button id="lnextc" class="round">›</button>
+  <div class="panel lpanel">
+    <div class="lcol">
+      <div id="roomhead">
+        <small>Room code · tell your friends</small>
+        <div id="roomcode" class="tiles"><b>-</b><b>-</b><b>-</b><b>-</b></div>
+        <div class="row">
+          <button id="share" class="btn small friends">Share invite</button>
+          <button id="copycode" class="btn small ghost">Copy code</button>
+        </div>
+      </div>
+      <div class="lhead"><h2 id="lobbytitle">Play with bots</h2><span id="pcount" class="count"></span></div>
+      <ul id="plist"></ul>
     </div>
-    <button id="start" class="btn big">Start</button>
-    <p id="waithost" class="msg hide">Waiting for the host to start…</p>
-    <button id="leave" class="link">Back</button>
-    <p class="credit">Created by Avijit Bose</p>
+    <div class="lcol">
+      <div id="settings"></div>
+      <div class="picker small">
+        <button id="lprevc" class="round" aria-label="Previous kid">‹</button><div><b id="lcname">Bablu</b><small>Your kid</small></div><button id="lnextc" class="round" aria-label="Next kid">›</button>
+      </div>
+      <button id="start" class="btn big play">Start</button>
+      <p id="waithost" class="msg wait hide">Waiting for the host to start</p>
+      <button id="leave" class="link">Back</button>
+      <p class="credit">Created by Avijit Bose</p>
+    </div>
   </div>
 </div>
 

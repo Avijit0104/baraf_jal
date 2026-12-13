@@ -63,6 +63,11 @@ $('name').value = myName;
 const params = new URLSearchParams(location.search);
 if (params.get('room')) $('code').value = params.get('room').toUpperCase().slice(0, 4);
 const showFps = params.has('fps');
+// came from a friend's invite link: point at the Join button
+if (/^[A-Z]{4}$/.test($('code').value)) {
+  $('joinrow').classList.add('invited');
+  $('menumsg').textContent = `Your friend's room ${$('code').value} is waiting. Tap Join!`;
+}
 
 // ------------------------------------------------------------------ showcase (menu background)
 class Showcase {
@@ -142,6 +147,12 @@ function setChar(i) {
 $('prevc').onclick = () => setChar(myChar - 1); $('nextc').onclick = () => setChar(myChar + 1);
 $('lprevc').onclick = () => setChar(myChar - 1); $('lnextc').onclick = () => setChar(myChar + 1);
 $('name').oninput = () => { myName = $('name').value.trim(); store.set('name', myName); };
+const FUN_NAMES = ['Chotu', 'Golgappa', 'Laddoo', 'Jalebi', 'Rocket', 'Bunty', 'Tinku', 'Munni', 'Guddu', 'Pakoda', 'Toofan', 'Bijli', 'Chiku', 'Lattu', 'Ninja', 'Champ', 'Kulfi', 'Snowy', 'Barfi', 'Thanda'];
+$('dice').onclick = () => {
+  let n; do { n = FUN_NAMES[Math.floor(Math.random() * FUN_NAMES.length)]; } while (n === $('name').value && FUN_NAMES.length > 1);
+  $('name').value = n; $('name').oninput();
+  const d = $('dice'); d.classList.remove('roll'); void d.offsetWidth; d.classList.add('roll');
+};
 $('code').oninput = () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z]/g, ''); };
 $('code').onkeydown = (e) => { if (e.key === 'Enter') $('join').onclick(); };
 $('howbtn').onclick = () => show('how');
@@ -171,7 +182,8 @@ function openConn(c, isSolo) {
   conn.send({ t: 'hi', name: nameOrDefault(), char: myChar, cid: clientId() });
   if (!isSolo) setTimeout(() => { if (conn === c && !myId) { menuMsg('Could not reach the server. Check your internet and try again.'); closeConn(); } }, 8000);
 }
-function closeConn() { if (conn) { const c = conn; conn = null; c.close(); } myId = 0; lobby = null; }
+function closeConn() { if (conn) { const c = conn; conn = null; c.close(); } myId = 0; lobby = null; seen.clear(); }
+const seen = new Set();
 
 function leaveAll() {
   closeConn();
@@ -204,14 +216,22 @@ function onLobby(m) {
   show('lobby');
 }
 
+const SEAT_COLORS = ['#ff5d8f', '#ffb703', '#2a9df4', '#43aa8b', '#9b5de5', '#f3722c', '#00bbf9', '#e63946', '#90be6d', '#fb8500'];
 function renderLobby() {
   const m = lobby, host = m.host === myId;
   $('roomhead').classList.toggle('hide', solo);
-  $('lobbytitle').textContent = solo ? 'Play with bots' : 'Room';
-  $('roomcode').textContent = m.code;
+  $('lobbytitle').textContent = solo ? 'Play with bots' : m.players.length > 1 ? 'Friends are here!' : 'Waiting for friends';
+  $('roomcode').innerHTML = [...String(m.code || '')].map((ch) => `<b>${esc(ch)}</b>`).join('');
   const want = Math.max(C.MIN_PLAYERS, m.s.players, m.players.length);
-  const items = m.players.map((p) => `<li><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}</span><em>${CAST[p.char].name}${p.id === m.host ? ' · host' : ''}</em></li>`);
-  for (let i = m.players.length; i < want; i++) items.push('<li><span>Bot</span><em>fills the seat</em></li>');
+  $('pcount').textContent = solo ? `${want} kids` : `${m.players.length} / ${want}`;
+  const seat = (cls, col, badge, name, sub) => `<li class="${cls}"><i style="--c:${col}">${badge}</i><span>${name}<em>${sub}</em></span></li>`;
+  const items = m.players.map((p) => {
+    const cls = ['pl', p.id === myId ? 'me' : '', p.id === m.host ? 'host' : '', seen.has(p.id) ? '' : 'new'].join(' ');
+    seen.add(p.id);
+    const nm = esc(p.name);
+    return seat(cls, SEAT_COLORS[p.char % SEAT_COLORS.length], esc(([...p.name][0] || '?').toUpperCase()), nm + (p.id === myId ? ' (you)' : ''), CAST[p.char].name + (p.id === m.host ? ' · host 👑' : ''));
+  });
+  for (let i = m.players.length; i < want; i++) items.push(solo ? seat('bot', '#ffffff2a', '🤖', 'Bot', 'fills the seat') : seat('empty', 'transparent', '?', 'Free seat', 'a bot plays if nobody comes'));
   $('plist').innerHTML = items.join('');
   const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ rounds: 'Rounds', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
     <select data-k="${k}" ${host ? '' : 'disabled'}>${s.options.map((o) => `<option value="${o}" ${o === m.s[k] ? 'selected' : ''}>${s.label(o)}</option>`).join('')}</select></label>`).join('');
@@ -226,6 +246,10 @@ function renderLobby() {
 }
 $('start').onclick = () => { sfx.unlock(); conn && conn.send({ t: 'start' }); };
 $('leave').onclick = () => leaveAll();
+$('copycode').onclick = async () => {
+  try { await navigator.clipboard.writeText(lobby.code); $('copycode').textContent = 'Copied!'; } catch { $('copycode').textContent = lobby.code; }
+  setTimeout(() => { $('copycode').textContent = 'Copy code'; }, 1800);
+};
 $('share').onclick = async () => {
   const url = location.origin + location.pathname + '?room=' + lobby.code;
   const text = `Play Baraf Jal with me! Room ${lobby.code}`;
