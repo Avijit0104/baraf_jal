@@ -72,7 +72,7 @@ if (/^[A-Z]{4}$/.test($('code').value)) {
 // ------------------------------------------------------------------ showcase (menu background)
 class Showcase {
   constructor() {
-    this.world = new World(scene, 'day');
+    this.world = new World(scene, 'day', { frost: true });
     this.kids = [];
     this.t = 0;
     this.build();

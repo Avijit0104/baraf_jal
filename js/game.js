@@ -5,6 +5,7 @@ import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed } from './shared/conf
 import { CAST } from './shared/cast.js';
 import { Kid } from './kids.js';
 import { World } from './world.js';
+import { Fx } from './fx.js';
 import { sfx, buzz } from './audio.js';
 import { view } from './orient.js';
 
@@ -72,7 +73,7 @@ export class Game {
     this.settings = start.s;
     this.map = this.settings.map;
     this.M = MAPS[this.map];
-    this.world = new World(scene, this.map);
+    this.world = new World(scene, this.map, { frost: true }); // Baraf Jal's own winter look
     this.ents = new Map();
     this.phase = PHASE.COUNT;
     this.snap = null;
@@ -85,6 +86,10 @@ export class Game {
     this.ring.rotation.x = -Math.PI / 2; this.ring.position.y = 0.04; this.ring.renderOrder = 2;
     scene.add(this.ring);
     this.fx = []; // particles
+    this.efx = new Fx(scene, quality); // snow dust, ice shards, splashes, rings
+    this.dustCol = this.M.night ? 0x9aa8c0 : 0xe8f0f6;
+    this.fovKick = 0; this.meSprint = false;
+    this.bufSize = new THREE.Vector2();
     const me = this.ents.get(myId);
     this.me = { x: 0, z: 0, ry: 0, stam: C.STAM_MAX, stamT: 0, tired: false, spr: false, dashT: 0, dashCd: 0, vx: 0, vz: 0, sp: 0 };
     this.sendT = 0;
@@ -164,7 +169,7 @@ export class Game {
       case 'freeze': {
         const A = this.ents.get(ev.a), B = this.ents.get(ev.b);
         if (A) A.kid.play('jab', true, 1.6);
-        if (B) this.burst(B.x, B.z, 0xbfe8ff, 1.2);
+        if (B) { this.efx.ice(B.x, B.z); if (ev.out) this.efx.puff(B.x, B.z, 0xb8bcc6, 1.2); }
         const left = C.OUT_AT - ev.n;
         if (ev.b === me) {
           if (ev.out) { this.banner('OUT!', 'Frozen ' + C.OUT_AT + ' times · watch as a ghost till the round ends', 2.6); sfx.out(); }
@@ -177,7 +182,7 @@ export class Game {
       case 'thaw': {
         const B = this.ents.get(ev.b), A = this.ents.get(ev.a);
         if (A) A.kid.play('wave', true, 1.6);
-        if (B) this.burst(B.x, B.z, 0x7fd3ff, 0.9);
+        if (B) this.efx.splash(B.x, B.z);
         if (ev.b === me) { this.banner(ev.melt ? 'The ice melted!' : 'Jal! You\'re free', (ev.melt ? '' : this.name(ev.a) + ' melted you · ') + 'shield for ' + C.SHIELD + ' s', 1.6); sfx.thaw(); buzz(40); }
         else if (ev.a === me) { this.banner('Jal! ' + this.name(ev.b) + ' is free', '+' + C.PTS_RESCUE, 1.4); sfx.thaw(); }
         else { if (!ev.melt) this.feed(`${this.name(ev.a)} melted ${this.name(ev.b)}`); if (this.near(ev.b, 14)) sfx.thaw(); }
@@ -213,15 +218,6 @@ export class Game {
     this.feedEl.appendChild(d);
     while (this.feedEl.children.length > 4) this.feedEl.firstChild.remove();
     setTimeout(() => d.remove(), 4000);
-  }
-
-  burst(x, z, color, k = 1) {
-    const n = Math.round(14 * k), g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), v = [];
-    for (let i = 0; i < n; i++) { p.set([x, 1.1, z], i * 3); const a = Math.random() * 6.28, s = 2 + Math.random() * 3; v.push([Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s]); }
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color, size: 0.22, transparent: true, depthWrite: false }));
-    this.scene.add(pts);
-    this.fx.push({ pts, v, t: 0 });
   }
 
   // ------------------------------------------------------------------ per frame
@@ -266,6 +262,7 @@ export class Game {
       if (Math.hypot(vx, vz) > 0.3) M.ry = lerpA(M.ry, Math.atan2(vx, vz), Math.min(1, dt * 14));
     } else { M.vx = M.vz = 0; }
     M.sp = Math.hypot(M.vx, M.vz);
+    this.meSprint = spr && M.sp > 3;
     // gentle camera follow while running forwards (unless the player is turning it by hand)
     if (this.input.look || this.input.drag) this.lastLook = this.t;
     if (moving && this.t - this.lastLook > 1.2 && mv.z > 0.3) this.input.yaw = lerpA(this.input.yaw, M.ry + Math.PI, Math.min(1, dt * 0.9 * mv.mag));
@@ -298,6 +295,11 @@ export class Game {
       const isH = !!(e.f & F.HUNT), iced = !!(e.f & F.ICE), out = !!(e.f & F.OUT);
       if (out !== e.ghost) { e.ghost = out; kid.setGhost(out); }
       const rank = ended ? this.rankOf(e.id) : 9;
+      // sprinting kids kick up powdery snow (only near the camera, fewer on low graphics)
+      if (playing && e.sprint && e.sp > 3.5 && !iced && !out) {
+        e.dustT = (e.dustT || 0) - dt;
+        if (e.dustT <= 0 && Math.hypot(e.x - this.camera.position.x, e.z - this.camera.position.z) < 22) { e.dustT = this.efx.lite ? 0.16 : 0.08; this.efx.dust(e.x, e.z, e.ry, this.dustCol); }
+      }
       kid.update(dt, { speed: playing ? e.sp : 0, sprint: e.sprint, glow: isH ? 1 : 0, ice: iced ? 1 : 0, t: this.t, dance: ended && rank < 3, talk: ended && rank >= 3 });
       // the ice block pops in, and shrinks away when melted
       e.iceK += ((iced ? 1 : 0) - e.iceK) * Math.min(1, dt * (iced ? 14 : 6));
@@ -314,7 +316,8 @@ export class Game {
       const camD = Math.hypot(e.x - this.camera.position.x, e.z - this.camera.position.z);
       e.label.visible = (e.id !== this.myId || isH || iced || out) && camD > 3;
     }
-    this.world.update(this.t, []);
+    this.world.update(this.t, [], this.camera.position);
+    this.efx.update(dt);
     // the hunter's ground ring
     const ce = this.ents.get(hunter);
     this.ring.visible = !!ce && !ended;
@@ -349,9 +352,9 @@ export class Game {
 
   updateCamera(dt, me, myF) {
     const cam = this.camera;
-    let tx = this.me.x, tz = this.me.z, ty = 1.25;
+    let tx = this.me.x, tz = this.me.z, ty = 1.15;
     const yaw = this.input.yaw, pitch = this.input.pitch;
-    const dist = myF & F.ICE ? 6.5 : 5.4; // frozen: pull back a little to watch for rescuers
+    const dist = myF & F.ICE ? 5.8 : 4.4; // close enough to see faces and clothes; frozen: pull back to watch for rescuers
     const want = new THREE.Vector3(tx + Math.sin(yaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.3, tz + Math.cos(yaw) * Math.cos(pitch) * dist);
     if (this.phase === PHASE.END) { // a slow circle round the field to end the match
       const a = this.t * 0.15;
@@ -362,12 +365,20 @@ export class Game {
     cam.position.copy(this.camPos);
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); const s = this.shake * 0.25; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
     cam.lookAt(tx, ty + 0.15, tz);
+    // the view widens a little while you sprint, so running feels fast
+    this.fovKick += ((this.meSprint && this.phase !== PHASE.END ? 1 : 0) - this.fovKick) * Math.min(1, dt * 4);
+    const fov = (view.w / view.h < 1 ? 75 : 60) + this.fovKick * 6;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    this.efx.setScreen(this.renderer.getDrawingBufferSize(this.bufSize).y, cam.fov);
   }
 
   updateHud(dt, me, myF, hunter) {
     const s = this.snap;
     if (!s) return;
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.classList.remove('show'); }
+    // frost creeps in round the edges of the screen while you are frozen
+    const iced = !!(myF & F.ICE) && this.phase === PHASE.PLAY;
+    if (iced !== this.frostOn) { this.frostOn = iced; $('frostv').classList.toggle('on', iced); }
     const iAmHunter = !!(myF & F.HUNT);
     const ce = this.ents.get(hunter);
     const roundLeft = Math.ceil(s.rl / 10);
@@ -451,7 +462,7 @@ export class Game {
     if (this.boardT > 0) return;
     this.boardT = 10;
     const rows = [...this.ents.values()].map((e) => ({ e, s: this.liveScore(e.id) })).sort((a, b) => b.s - a.s);
-    $('board').innerHTML = rows.map(({ e, s }, i) => `<div class="${e.id === this.myId ? 'me' : ''} ${e.id === hunter ? 'chic' : ''}"><span>${i + 1}. ${e.id === this.myId ? 'You' : esc(e.name)}</span><b>${s}</b></div>`).join('');
+    $('board').innerHTML = rows.map(({ e, s }, i) => `<div class="${e.id === this.myId ? 'me' : ''} ${e.id === hunter ? 'chic' : ''}"><span>${i + 1}. ${face(e.char)}${e.id === this.myId ? 'You' : esc(e.name)}</span><b>${s}</b></div>`).join('');
   }
 
   minimap(hunter, myF) {
@@ -496,10 +507,20 @@ export class Game {
     this.ents.clear();
     for (const f of this.fx) this.scene.remove(f.pts);
     this.scene.remove(this.ring);
+    this.efx.dispose();
+    $('frostv').classList.remove('on');
     this.world.dispose();
     this.bannerEl.classList.remove('show');
     this.feedEl.innerHTML = '';
   }
+}
+
+// a tiny face for the scoreboard: the kid's skin, hair on top and their outfit colour round it
+export function face(ci) {
+  const c = CAST[ci]; if (!c) return '';
+  const p = c.pieces || {}, main = p.Frock || p.Kameez || p['girl.Kameez'] || p.Tee || [0x888888];
+  const h = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
+  return `<i class="face" style="--sk:${h(c.skin)};--hr:${h((c.hairdo && c.hairdo.color) || 0x1f1714)};--ot:${h(main[0])}"></i>`;
 }
 
 export function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

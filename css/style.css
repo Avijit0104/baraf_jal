@@ -309,3 +309,41 @@ input, select { font: inherit; }
 /* bigger logo on the start page */
 .brand .logo.bouncy { font-size: 60px; }
 @container app (max-height: 460px) { .brand .logo.bouncy { font-size: 46px; } }
+
+/* ================= bigger, clearer HUD on phones (2026-12-14) =================
+   Bigger clock, hints, scoreboard and feed, and a little face for each kid on the scoreboard
+   (their skin, black hair on top, a ring in their outfit colour). Kept last so it wins over the blocks above. */
+#clock { font-size: 30px; padding: 3px 18px; }
+#sub { font-size: 16px; padding: 3px 12px; }
+#board { font-size: 14px; min-width: 150px; padding: 7px 10px; border-radius: 14px; }
+#board div { padding: 2px 0; align-items: center; }
+#board span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#board b { font-size: 1.08em; }
+.face { display: inline-block; width: 15px; height: 15px; border-radius: 50%; flex: none;
+  background: linear-gradient(180deg, var(--hr) 0 36%, var(--sk) 36%); box-shadow: 0 0 0 2px var(--ot), 0 1px 3px #000a; }
+#feed { font-size: 15px; } #feed div { padding: 4px 10px; }
+#arrow span { font-size: 13px; }
+.hudcredit { font-size: 11px; }
+@container app (max-height: 460px) {
+  #board { font-size: 13px; min-width: 136px; padding: 6px 8px; } .face { width: 13px; height: 13px; }
+  #clock { font-size: 26px; } #sub { font-size: 14px; } #feed { font-size: 14px; }
+}
+@container app (max-width: 520px) { #board { font-size: 12px; min-width: 120px; } }
+/* Baraf Jal: the scoreboard sits top-right, so the pause and full screen buttons move left of the wider board */
+#rnd { font-size: 14px; } #mine i { font-size: 19px; } #mine span { font-size: 12px; }
+#menubtn { right: calc(max(8px, var(--sar)) + 176px); } #fsbtn { right: calc(max(8px, var(--sar)) + 222px); }
+@container app (max-height: 460px) { #menubtn { right: calc(max(8px, var(--sar)) + 158px); } #fsbtn { right: calc(max(8px, var(--sar)) + 204px); } #rnd { font-size: 13px; } }
+@container app (max-width: 520px) { #menubtn { right: calc(max(8px, var(--sar)) + 142px); } #fsbtn { right: calc(max(8px, var(--sar)) + 188px); } }
+
+/* ================= Baraf Jal's own frosty look (2026-12-14) =================
+   Icy banners and HUD, frosty button rings, and frost creeping in round the screen while you are frozen. */
+#banner { color: #eaf8ff; text-shadow: 0 4px 0 #2f7fb8, 0 0 18px #9fdcffaa, 0 8px 18px #000a; }
+#clock { background: linear-gradient(180deg, #0d3358dd, #000a); border: 1px solid #bfe8ff44; }
+#board, #feed div { border: 1px solid #bfe8ff2a; }
+.gbtn .ring circle { stroke: #9fdcff; }
+.gbtn:active, .gbtn.on { background: #9fdcff77; }
+#frostv { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s;
+  background: radial-gradient(ellipse at center, transparent 52%, #d8f1ff99 82%, #ffffffdd 100%); }
+#frostv.on { opacity: 1; animation: frostpulse 1.6s ease-in-out infinite alternate; }
+@keyframes frostpulse { from { opacity: .75; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #frostv.on { animation: none; } }
