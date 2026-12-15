@@ -15,7 +15,7 @@ const CLIPS = { idle: 'Idle_Loop', walk: 'Walk_Loop', jog: 'Jog_Fwd_Loop', sprin
 const ONCE = new Set(['jab', 'hit', 'shout', 'wave', 'roll']);
 const LOWER = /^(root|pelvis|thigh|calf|foot|ball)/;
 const PAT = { plain: 0, check: 1, stripe: 2, hstripe: 3, dots: 4 };
-const PAT_BODY = 10, PAT_EYE = 11, PAT_HAIR = 12, PAT_NOLINE = 13;
+const PAT_BODY = 10, PAT_EYE = 11, PAT_HAIR = 12, PAT_NOLINE = 13, PAT_LOCK = 14; // LOCK: hair made in hair.js (plain colour, soft rim)
 // The model's skin texture is already a tan colour; it is used only for its shading detail (divided by its own
 // average, in linear colour), so each kid's skin colour from cast.js comes through as it is. Multiplying the
 // tan texture by the skin colour made everyone very dark and orange.
@@ -168,7 +168,8 @@ function shapeKid(c, ref, refBones, range, A) {
       A.uv.push(0, 0);
       A.si.push(part.si[i * 4], part.si[i * 4 + 1], part.si[i * 4 + 2], part.si[i * 4 + 3]);
       A.sw.push(part.sw[i * 4], part.sw[i * 4 + 1], part.sw[i * 4 + 2], part.sw[i * 4 + 3]);
-      A.col.push(ca.r, ca.g, ca.b); A.col2.push(ca.r, ca.g, ca.b); A.pat.push(0, 10);
+      const sh = part.shade ? part.shade[i] : 1;
+      A.col.push(ca.r * sh, ca.g * sh, ca.b * sh); A.col2.push(ca.r * sh, ca.g * sh, ca.b * sh); A.pat.push(part.pat === 'hair' ? PAT_LOCK : 0, 10);
     }
     for (const k of part.idx) A.idx.push(start + k);
   }
@@ -214,7 +215,7 @@ if (pid > 9.5) {
 diffuseColor.rgb *= base;`)
       .replace('#include <opaque_fragment>', `
 float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-outgoingLight += rimCol * rim * rimAmt * (pid > 10.5 && pid < 11.5 ? 0.0 : 1.0);
+outgoingLight += rimCol * rim * rimAmt * (pid > 10.5 && pid < 11.5 ? 0.0 : pid > 13.5 ? 0.3 : 1.0);
 outgoingLight += glowCol * (rim * 1.6 + 0.12) * glowAmt;
 // frozen: turned to pale blue ice, with a bright frosty rim (Baraf Jal)
 float lum = dot(outgoingLight, vec3(0.3, 0.55, 0.15));
@@ -231,7 +232,7 @@ function outlineMaterial() {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aPat;')
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
-float ow = (aPat.x > 10.5 && aPat.x < 11.5) || aPat.x > 12.5 ? 0.0 : 0.011;
+float ow = (aPat.x > 10.5 && aPat.x < 11.5) || (aPat.x > 12.5 && aPat.x < 13.5) ? 0.0 : 0.011;
 transformed += normalize(objectNormal) * ow;`);
   };
   m.customProgramCacheKey = () => 'kid-outline';

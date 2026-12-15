@@ -44,3 +44,8 @@ The owner picked all seven ideas from a visual review. Same code in both games u
 
 ## Skin (2026-12-15)
 - Kids looked very dark: the model's body texture is already tan, and kids.js multiplied it by the cast skin colour (x1.55). Now the texture is divided by its own linear average (SKIN_NORM) and only 60% of its detail is kept, so the cast.js skin colour shows as written. Skins are fair to light wheatish; the kid toon shade band is lighter (150 instead of 105). Same change in both repos.
+
+## Hair (2026-12-15)
+- `js/hair.js` now builds hair from locks (flat tapered clumps that follow the scalp, placed with a scalp radius map) over a thin dark cap whose edge sits just above the lock tips, so the hairline is soft and broken. Boys: short locks from the top, short at the sides and back; `fringe` (choppy fringe), `tuft` (lifted front) or `part: -1/1` (side parting). Girls: middle parting, front locks go along the forehead to the temple and back over the ear to the plaits/pony, a loose strand by each cheek. `locks: false` keeps the old cap (Shona, who wears the modelled Hair_Long). Same hair.js and cast.js as Chiclet.
+- Lock vertices carry a shade (a sheen ring) and use pattern id 14 (PAT_LOCK in kids.js: plain colour, soft rim, outlined).
+- Checked in a real browser (the user's Chrome) with a lineup viewer built from the files; not on a phone.

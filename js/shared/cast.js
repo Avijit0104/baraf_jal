@@ -8,7 +8,7 @@
 // a half-sleeve checked shirt; girls in a frock with two plaits and ribbons, a salwar kameez with a dupatta and
 // one long plait, a school pinafore, a kurti and leggings with a ponytail, a frock and a bob. Black hair, skin
 // from fair to light wheatish.
-const HAIR = 0x1f1714;
+const HAIR = 0x382920;
 export const CAST = [
   { name: 'Bablu', base: 'boy', body: 'Body', skin: 0xecc2a4, brows: 0x140e0b, h: 1.42,
     hairdo: { cap: 'crop', tuft: true, color: HAIR },
@@ -23,7 +23,7 @@ export const CAST = [
     hairdo: { cap: 'girl', plaits: 1, ribbon: 0x1f8a5b, color: HAIR },
     pieces: { Tee: [0xf3a32a, 0, 'plain'], Kameez: [0xf3a32a, 0xffe1a1, 'dots', 18], Trousers: [0xfff1d9, 0, 'plain'], Dupatta: [0x1f8a5b, 0xb9f0d2, 'stripe', 30] } },
   { name: 'Rontu', base: 'boy', body: 'Body', skin: 0xf3ceb6, brows: 0x140e0b, h: 1.44,
-    hairdo: { cap: 'crop', tuft: true, color: HAIR },
+    hairdo: { cap: 'crop', part: -1, color: HAIR },
     pieces: { Tee: [0xfafafa, 0, 'plain'], Collar: [0xfafafa, 0, 'plain'], Shorts: [0x1f2f55, 0, 'plain'], Sneakers: [0x1c1c1c, 0xe8e8e8, 'plain'] } },
   { name: 'Jhuma', base: 'girl', body: 'BodySkirt', skin: 0xe0b090, brows: 0x120c09, h: 1.37,
     hairdo: { cap: 'girl', plaits: 2, ribbon: 0xfafafa, color: HAIR },
@@ -35,10 +35,10 @@ export const CAST = [
     hairdo: { cap: 'girl', pony: true, ribbon: 0xffc83d, color: HAIR },
     pieces: { Tee: [0x168a8a, 0, 'plain'], Kameez: [0x168a8a, 0xf6d36b, 'dots', 16], Trousers: [0xf7f2ea, 0, 'plain'], Sneakers: [0xffffff, 0x168a8a, 'plain'] } },
   { name: 'Bapi', base: 'boy', body: 'Body', skin: 0xe7ba9b, brows: 0x140e0b, h: 1.43,
-    hairdo: { cap: 'crop', tuft: true, color: HAIR },
+    hairdo: { cap: 'crop', part: 1, color: HAIR },
     pieces: { Tee: [0x2c6fb4, 0xdbe8f6, 'check', 10], Collar: [0x2c6fb4, 0xdbe8f6, 'check', 10], Trousers: [0x5a5048, 0, 'plain'], Sneakers: [0x4a3426, 0xd8c7b0, 'plain'] } },
   { name: 'Shona', base: 'girl', body: 'BodySkirt', hair: ['Hair_Long', HAIR], skin: 0xf8d9c6, brows: 0x140e0b, h: 1.34,
-    hairdo: { cap: 'girl', color: HAIR },
+    hairdo: { cap: 'girl', color: HAIR, locks: false },
     pieces: { Tee: [0xfff0a8, 0, 'plain'], Frock: [0xffcf1f, 0xff6f91, 'dots', 12] } },
 ];
 

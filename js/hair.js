@@ -1,11 +1,14 @@
-// Hair made from the kid's own head, so it always fits the skull: a close cap cut from the scalp above a
-// hairline (front, sides, back), lifted off the skin, with a closed edge. Girls add plaits (two, or one at
-// the back), a ponytail, and ribbon bows. Pure arrays (no three.js), so it can be tested in Node.
+// Hair made from the kid's own head, so it always fits the skull: a thin dark cap cut from the scalp above a
+// hairline, and over it many locks (flat, tapered clumps that follow the scalp), which make the haircut and a
+// soft, broken hairline. Boys: short locks from the crown, short at the sides and back, with a fringe, a lifted
+// front or a side parting. Girls: a middle parting, hair combed over the ears to two plaits, one plait or a
+// ponytail, and a loose strand by each cheek. Pure arrays (no three.js), so it can be tested in Node.
 //
 // makeHair(body, style) -> [{ pos, nor, si, sw, idx, color, color2, pat, scale }, ...] in the body's bind space.
 //   body: { pos, nor, idx, si, sw (4 per vertex, already in the merged skeleton's bone numbers),
 //           bones (names, by number), eye: [x, y, z] (centre of the eyes) }
-//   style: { cap: 'crop' | 'girl', color, ribbon, plaits: 0 | 1 | 2, pony: bool, tuft: bool }
+//   style: { cap: 'crop' | 'girl', color, ribbon, plaits: 0 | 1 | 2, pony: bool, tuft: bool, fringe: bool,
+//            part: -1 | 1 (boys' side parting), locks: false (only the old cap, for a modelled hairstyle on top) }
 
 const v3 = (a, i) => [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -46,10 +49,10 @@ export function headFrame(body) {
 }
 
 // how high the hair comes down at this point of the head (by the angle around it: 0 = front, 1 = back)
-function hairline(H, p, girl, fringe) {
+function hairline(H, p, girl, fringe, raise = 0) {
   const a = Math.abs(Math.atan2(p[0] - H.cx, (p[2] - H.cz) * H.f)) / Math.PI;
-  const e = H.eye[1], u = H.up;
-  const front = e + u * (girl ? 0.5 : fringe ? 0.34 : 0.46);
+  const e = H.eye[1] + raise * H.up, u = H.up;
+  const front = e + u * (girl ? 0.5 : fringe ? 0.36 : 0.56);
   const side = e + u * (girl ? 0.12 : 0.22);
   const back = e - u * (girl ? 0.62 : 0.55);
   if (a < 0.5) return lerp(front, side, smooth(a / 0.5));
@@ -65,10 +68,10 @@ function cap(body, H, style) {
     if (H.dom[i] !== H.head) continue;
     const p = v3(body.pos, i);
     if (Math.abs(p[0] - H.cx) > H.rx * 1.02 && p[1] < H.eye[1] + H.up * 0.45) continue;
-    sd[i] = p[1] - hairline(H, p, girl, style.fringe);
+    sd[i] = p[1] - hairline(H, p, girl, style.fringe, style.locks === false ? 0 : 0.07);
   }
   const pos = [], nor = [], si = [], sw = [], idx = [], base = [];
-  const thick = H.up * (girl ? 0.1 : 0.16);
+  const thick = H.up * (style.locks === false ? (girl ? 0.1 : 0.16) : 0.04); // under the locks, just a dark base
   // a vertex of the cap: a body vertex, or a point on a body edge (where the hairline cuts it)
   const lift = (p, nn) => {
     const h = Math.max(0, Math.min(1, (p[1] - H.eye[1]) / H.up));
@@ -148,22 +151,222 @@ function cap(body, H, style) {
   return { pos, nor, si, sw, idx, color: style.color, pat: 'hair', scale: 1 };
 }
 
-// a boy's fringe: a row of short locks along the front hairline, falling onto the forehead
-function fringe(out, body, H, style) {
-  const n = style.fringe ? 6 : 4, e = H.eye[1], u = H.up;
-  const front = e + u * (style.fringe ? 0.34 : 0.46);
-  const head = [[H.head, 1]];
-  for (let k = 0; k < n; k++) {
-    const s = (k + 0.5) / n * 2 - 1; // -1..1 across the forehead
-    const ang = s * 0.95;              // radians around the head
-    const x = H.cx + Math.sin(ang) * H.rx * 1.02;
-    const zf = Math.cos(ang) * H.rz * 1.04;
-    const y = front + u * 0.09 + Math.abs(s) * u * 0.06 - (k % 2) * u * 0.03;
-    const c = [x, y, H.cz + zf * H.f];
-    const outw = [Math.sin(ang), 0, Math.cos(ang) * H.f];
-    const dn = norm([Math.sin(ang) * 0.25 + (style.side || 0.25), -1, Math.cos(ang) * H.f * 0.35]);
-    const side = norm(cross(dn, outw));
-    blob(out, c, [side, dn, outw], [u * 0.17, u * 0.2, u * 0.08], head, 8, 5);
+// ---------------------------------------------------------------------------------------- locks
+// Real hair reads as clumps (locks), not a smooth cap: each lock is a flat, tapered strip that follows the
+// scalp from a root to a pointed tip. A boy gets short locks swept from the crown (a fringe or a lifted front),
+// a girl gets long locks from a middle parting, sweeping over the ears to her plaits or ponytail, and loose
+// strands by her face.
+
+// the head's surface as a radius for each direction from the skull's middle (largest radius of the head's
+// own vertices in that direction, smoothed), so locks sit on any head
+function scalpMap(body, H) {
+  const NA = 48, NE = 28, E0 = -1.1, E1 = Math.PI / 2;
+  const c0 = [H.cx, H.eye[1] + H.up * 0.08, H.cz];
+  const R = new Float32Array(NA * NE).fill(0);
+  for (let i = 0; i < body.pos.length / 3; i++) {
+    if (H.dom[i] !== H.head) continue;
+    const d = sub(v3(body.pos, i), c0), r = len(d);
+    const el = Math.asin(Math.max(-1, Math.min(1, d[1] / r))), az = Math.atan2(d[0], d[2] * H.f);
+    const ie = Math.round((el - E0) / (E1 - E0) * (NE - 1)), ia = ((Math.round((az / (Math.PI * 2) + 0.5) * NA) % NA) + NA) % NA;
+    if (ie < 0 || ie >= NE) continue;
+    R[ie * NA + ia] = Math.max(R[ie * NA + ia], r);
+  }
+  // fill holes from the neighbours, then smooth a little
+  for (let it = 0; it < 40; it++) {
+    let holes = 0;
+    const S = R.slice();
+    for (let e = 0; e < NE; e++) for (let a = 0; a < NA; a++) {
+      if (R[e * NA + a] > 0) continue;
+      let s = 0, n = 0;
+      for (const [de, da] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ee = e + de, aa = (a + da + NA) % NA;
+        if (ee < 0 || ee >= NE || !R[ee * NA + aa]) continue;
+        s += R[ee * NA + aa]; n++;
+      }
+      if (n) S[e * NA + a] = s / n; else holes++;
+    }
+    R.set(S);
+    if (!holes) break;
+  }
+  for (let it = 0; it < 2; it++) {
+    const S = R.slice();
+    for (let e = 0; e < NE; e++) for (let a = 0; a < NA; a++) {
+      let s = R[e * NA + a] * 2, n = 2;
+      for (const [de, da] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ee = e + de; if (ee < 0 || ee >= NE) continue;
+        s += R[ee * NA + (a + da + NA) % NA]; n++;
+      }
+      S[e * NA + a] = s / n;
+    }
+    R.set(S);
+  }
+  const dir = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), H.f * Math.cos(az) * Math.cos(el)];
+  const rad = (az, el) => {
+    let fa = (az / (Math.PI * 2) + 0.5) * NA, fe = (Math.max(E0, Math.min(E1, el)) - E0) / (E1 - E0) * (NE - 1);
+    const a0 = Math.floor(fa), e0 = Math.min(NE - 2, Math.floor(fe)), ta = fa - a0, te = fe - e0;
+    const g = (e, a) => R[e * NA + ((a % NA) + NA) % NA];
+    return lerp(lerp(g(e0, a0), g(e0, a0 + 1), ta), lerp(g(e0 + 1, a0), g(e0 + 1, a0 + 1), ta), te);
+  };
+  const at = (az, el, lift = 0) => { const d = dir(az, el); return add(c0, mul(d, rad(az, el) + lift)); };
+  // the elevation at which the scalp is at height y, at this azimuth
+  const elAt = (az, y) => {
+    let lo = E0, hi = E1;
+    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (at(az, m)[1] < y) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  };
+  return { c0, dir, rad, at, elAt };
+}
+
+// a flat strip along points P (with outward normals N), width w(t) and thickness th(t), pointed at the end
+function strip(out, P, N, w, th, bones, shadeAt) {
+  // shadeAt(t, s, n): t along the strip, s = how much this point faces outwards (-1..1), n = scalp normal
+  const seg = 6, start = out.pos.length / 3;
+  for (let k = 0; k < P.length; k++) {
+    const t = k / (P.length - 1);
+    const T = norm(sub(P[Math.min(k + 1, P.length - 1)], P[Math.max(k - 1, 0)]));
+    let n = N[k]; n = norm(sub(n, mul(T, n[0] * T[0] + n[1] * T[1] + n[2] * T[2])));
+    const B = norm(cross(T, n));
+    const W = Math.max(1e-5, w(t)), D = Math.max(1e-5, th(t));
+    const b = typeof bones === 'function' ? bones(t) : bones;
+    for (let j = 0; j < seg; j++) {
+      const ph = (j / seg) * Math.PI * 2, cs = Math.cos(ph), sn = Math.sin(ph);
+      out.pos.push(...add(P[k], add(mul(B, cs * W), mul(n, sn * D))));
+      out.nor.push(...norm(add(mul(B, cs / W), mul(n, sn / D * 0.6 + 0.4 / D))));
+      out.si.push(b[0][0], b[1] ? b[1][0] : 0, 0, 0); out.sw.push(b[0][1], b[1] ? b[1][1] : 0, 0, 0);
+      out.shade.push(shadeAt ? shadeAt(t, sn, N[k]) : 1);
+    }
+  }
+  for (let k = 0; k + 1 < P.length; k++) for (let j = 0; j < seg; j++) {
+    const a = start + k * seg + j, b2 = start + k * seg + (j + 1) % seg, c = a + seg, d = b2 + seg;
+    out.idx.push(a, b2, c, b2, d, c);
+  }
+}
+
+// a lock lying on the scalp from (az0, el0) to (az1, el1); lift is how far it stands off the skin
+function scalpLock(out, S, a0, e0, a1, e1, o, bones) {
+  const n = o.n || 9, P = [], N = [];
+  // the path: straight from (a0, e0) to (a1, e1) in angles, or through o.via ([[az, el], ...]) on the way
+  const W = [[a0, e0], ...(o.via || []), [a1, e1]];
+  const L = []; let tot = 0;
+  for (let i = 1; i < W.length; i++) { tot += Math.hypot(W[i][0] - W[i - 1][0], W[i][1] - W[i - 1][1]); L.push(tot); }
+  const along = (t) => {
+    if (W.length === 2) return [lerp(a0, a1, t), lerp(e0, e1, o.ease ? 1 - (1 - t) * (1 - t) : t)];
+    const d = t * tot; let i = 0;
+    while (i < L.length - 1 && L[i] < d) i++;
+    const s0 = i ? L[i - 1] : 0, f = (d - s0) / Math.max(1e-6, L[i] - s0);
+    return [lerp(W[i][0], W[i + 1][0], f), lerp(W[i][1], W[i + 1][1], f)];
+  };
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const [az, el] = along(t);
+    const lift = o.lift * (1 - 0.55 * t) + (o.bulge || 0) * Math.sin(Math.PI * t);
+    P.push(S.at(az, el, lift)); N.push(S.dir(az, el));
+  }
+  // smooth the corners of a path with waypoints
+  if (W.length > 2) for (let it = 0; it < 2; it++) for (let k = 1; k < P.length - 1; k++) P[k] = mul(add(add(P[k - 1], P[k + 1]), mul(P[k], 2)), 0.25);
+  // the tip can curl away from the head (a lifted front) or drop (a fringe)
+  if (o.tipOut) { const k = P.length - 1; P[k] = add(P[k], mul(N[k], o.tipOut)); P[k - 1] = add(P[k - 1], mul(N[k - 1], o.tipOut * 0.4)); }
+  if (o.tipDown) { const k = P.length - 1; P[k] = add(P[k], [0, -o.tipDown, 0]); P[k - 1] = add(P[k - 1], [0, -o.tipDown * 0.35, 0]); }
+  const root = o.rootTaper ? (t) => 0.35 + 0.65 * smooth(Math.min(1, t / o.rootTaper)) : () => 1;
+  strip(out, P, N, (t) => o.w * root(t) * Math.pow(1 - t, 0.75) * (0.75 + 0.25 * Math.sin(Math.PI * Math.min(1, t * 1.5))),
+    (t) => o.th * (1 - 0.7 * t), bones, (t, sn, nn) => (o.tone || 1) * (0.8 + 2.4 * Math.pow(Math.max(0, sn), 2) * Math.exp(-Math.pow((nn[1] - 0.62) / 0.13, 2)) * (1 - t * 0.5)));
+  return P;
+}
+
+// a loose strand hanging by the face: on the scalp from the root, then down past the cheek
+function faceStrand(out, S, H, side, bones) {
+  const e = H.eye[1], u = H.up;
+  const P = [], N = [];
+  const az0 = side * 0.35, el0 = S.elAt(az0, e + u * 0.62);
+  const az1 = side * 0.95, el1 = S.elAt(az1, e + u * 0.05);
+  for (let k = 0; k <= 6; k++) {
+    const t = k / 6, az = lerp(az0, az1, t), el = lerp(el0, el1, t);
+    P.push(S.at(az, el, u * (0.07 - 0.03 * t))); N.push(S.dir(az, el));
+  }
+  const last = P[P.length - 1], nl = N[N.length - 1];
+  for (let k = 1; k <= 5; k++) {
+    const t = k / 5;
+    P.push(add(last, [nl[0] * u * 0.06 * t + side * u * 0.03 * t, -u * 0.62 * t, nl[2] * u * 0.04 * t + H.f * u * 0.05 * Math.sin(Math.PI * t)]));
+    N.push(norm([nl[0], 0.1, nl[2]]));
+  }
+  strip(out, P, N, (t) => u * 0.075 * Math.pow(1 - t, 0.6), (t) => u * 0.02, bones, (t, sn) => 0.85 + 0.3 * Math.max(0, sn));
+}
+
+function boyLocks(out, S, H, style, bones) {
+  const e = H.eye[1], u = H.up;
+  // where the tips end: over the forehead (low for a fringe, high for a lifted front), above the ears, and
+  // tapered short at the back of the neck
+  const frontY = e + u * (style.fringe ? 0.42 : 0.6);
+  const tipY = (az) => {
+    const a = Math.abs(az) / Math.PI;
+    if (a < 0.45) return lerp(frontY, e + u * 0.2, smooth(a / 0.45));
+    return lerp(e + u * 0.2, e - u * 0.42, smooth((a - 0.45) / 0.55));
+  };
+  const part = style.part || 0; // a side parting: -1 left, 1 right
+  for (let layer = 0; layer < 2; layer++) {
+    const N = layer ? 13 : 17;
+    for (let k = 0; k < N; k++) {
+      const s = (k + 0.5 + layer * 0.5) / N;
+      const side = k % 2 ? 1 : -1;
+      const az1 = side * s * Math.PI * 0.98;
+      const fr = Math.max(0, Math.cos(az1));
+      const jit = Math.sin(k * 2.7 + layer * 1.3);
+      const el1 = S.elAt(az1, tipY(az1) + (jit * (fr > 0.7 && style.fringe ? 0.1 : 0.05) - layer * 0.07) * u);
+      // roots near the top; with a side parting they all start from one side and sweep across
+      const az0 = part ? lerp(az1, part * Math.PI * 0.12, 0.6 * fr) : az1 * 0.8 + side * 0.18;
+      const el0 = 1.28 - layer * 0.12;
+      const front = fr > 0.7;
+      scalpLock(out, S, az0, el0, az1, el1, {
+        w: u * (front ? (style.fringe ? 0.13 : 0.17) : 0.14) * (layer ? 0.85 : 1), th: u * 0.045,
+        lift: u * (0.05 + 0.07 * fr * fr) * (layer ? 1.2 : 1), bulge: u * 0.03 * fr, ease: true,
+        tipOut: style.tuft && front ? u * 0.2 : 0, tipDown: style.fringe && front ? u * 0.05 : 0,
+        tone: 0.92 + 0.12 * jit,
+      }, bones);
+    }
+  }
+  // the middle of the front
+  scalpLock(out, S, 0.05, 1.3, 0, S.elAt(0, frontY + (style.fringe ? -0.03 : 0.02) * u), {
+    w: u * 0.17, th: u * 0.045, lift: u * 0.12, bulge: u * 0.03, ease: true,
+    tipOut: style.tuft ? u * 0.2 : 0, tipDown: style.fringe ? u * 0.05 : 0, tone: 1.05,
+  }, bones);
+  // a few short locks sticking up at the crown
+  for (let k = 0; k < 4; k++) {
+    const az = Math.PI * 0.8 + (k - 1.5) * 0.35, el = 1.1 + (k % 2) * 0.1;
+    scalpLock(out, S, az, el + 0.12, az + 0.2 * (k - 1.5), el - 0.18, { w: u * 0.1, th: u * 0.04, lift: u * 0.08, tipOut: u * 0.05, n: 5 }, bones);
+  }
+}
+
+function girlLocks(out, S, H, style, bones) {
+  const e = H.eye[1], u = H.up;
+  // where the hair is gathered: behind the ears (two plaits), at the nape (one plait) or high at the back (pony)
+  const gather = (side) => style.plaits === 2 ? [side * Math.PI * 0.72, S.elAt(side * Math.PI * 0.72, e - u * 0.15)]
+    : style.pony ? [side * Math.PI * 0.96, S.elAt(Math.PI, e + u * 0.45)]
+      : [side * Math.PI * 0.95, S.elAt(Math.PI, e - u * 0.35)];
+  const hairY = e + u * 0.6; // the front hairline at the parting
+  for (const side of [-1, 1]) {
+    const [ga, ge] = gather(side);
+    // the front: from the middle parting, along the forehead to the temple, then back over the ear
+    for (let k = 0; k < 4; k++) {
+      const t = k / 3;
+      const a0 = side * 0.05, el0 = S.elAt(0.05, hairY - k * u * 0.02) + t * 0.25;
+      const temple = [side * (0.42 + 0.05 * t) * Math.PI, S.elAt(side * 0.45 * Math.PI, e + u * (0.28 + 0.12 * t))];
+      const ear = [side * 0.62 * Math.PI, S.elAt(side * 0.62 * Math.PI, e + u * (0.15 + 0.1 * t))];
+      scalpLock(out, S, a0, el0, ga, ge, { via: [temple, ear], w: u * 0.2, th: u * 0.04, lift: u * 0.05, bulge: u * 0.02, n: 16, rootTaper: 0.12, tone: 1 + 0.06 * (k % 2) }, bones);
+    }
+    // the top: from further back along the parting, straight back to where it is gathered
+    for (let k = 0; k < 7; k++) {
+      const t = (k + 1) / 7;
+      const a0 = side * 0.05, el0 = lerp(S.elAt(0.05, hairY) + 0.3, 1.45, t);
+      scalpLock(out, S, a0, el0, lerp(ga, side * Math.PI * 0.75, 0.3 * (1 - t)), ge, {
+        w: u * 0.21, th: u * 0.04, lift: u * 0.05, bulge: u * 0.03, n: 12, rootTaper: 0.1, tone: 0.95 + 0.1 * Math.sin(k * 2.1),
+      }, bones);
+    }
+    // the back of the head
+    for (let k = 0; k < 4; k++) {
+      const a0 = side * (Math.PI * (0.55 + k * 0.12)), el0 = 1.2 - k * 0.12;
+      scalpLock(out, S, a0, el0, lerp(ga, a0, 0.2), ge - 0.05, { w: u * 0.24, th: u * 0.045, lift: u * 0.055, bulge: u * 0.03, n: 10 }, bones);
+    }
+    if (!style.noStrands) faceStrand(out, S, H, side, bones);
   }
 }
 
@@ -286,7 +489,13 @@ function braid(hair, ribbon, body, H, anchor, sideSign, len, bonesTop, bonesLow,
 export function makeHair(body, style) {
   const H = headFrame(body);
   const parts = [cap(body, H, style)];
-  if (style.cap === 'crop') fringe(parts[0], body, H, style);
+  if (style.locks !== false) {
+    const S = scalpMap(body, H);
+    const locks = { pos: [], nor: [], si: [], sw: [], idx: [], shade: [], color: style.color, pat: 'hair', scale: 1 };
+    if (style.cap === 'crop') boyLocks(locks, S, H, style, [[H.head, 1]]);
+    else girlLocks(locks, S, H, style, [[H.head, 1]]);
+    parts.push(locks);
+  }
   if (!style.plaits && !style.pony) return parts;
   const B = (name) => Math.max(0, body.bones.indexOf(name));
   const head = H.head, neck = B('neck_01'), spine = B('spine_03');
