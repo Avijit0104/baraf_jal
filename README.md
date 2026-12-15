@@ -8,7 +8,7 @@ Freeze tag (*baraf pani*) in a 3D village, for phones. 4–8 players; bots fill 
 
 | Title | Menu | In a round |
 |---|---|---|
-| ![Title screen](docs/screenshots/1-title.webp) | ![Menu with the kids](docs/screenshots/2-menu.webp) | ![Playing as the hunter](docs/screenshots/3-play.webp) |
+| ![Title screen](docs/screenshots/1-title.webp) | ![Menu with the kids](docs/screenshots/2-menu.webp) | ![Frozen in a round while a friend runs to melt you](docs/screenshots/3-play.webp) |
 
 ## How to play
 - **Rounds.** A match is 5 rounds (3, 5 or 7 in the lobby) of up to 3 minutes (2, 3 or 4). Every round starts with a 3-2-1, then the **hunter** (glowing red, red ring) counts 3 seconds while everyone else runs. The first hunter is random.
