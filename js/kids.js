@@ -16,7 +16,11 @@ const ONCE = new Set(['jab', 'hit', 'shout', 'wave', 'roll']);
 const LOWER = /^(root|pelvis|thigh|calf|foot|ball)/;
 const PAT = { plain: 0, check: 1, stripe: 2, hstripe: 3, dots: 4 };
 const PAT_BODY = 10, PAT_EYE = 11, PAT_HAIR = 12, PAT_NOLINE = 13;
-const SKIN_BRIGHT = 1.55;
+// The model's skin texture is already a tan colour; it is used only for its shading detail (divided by its own
+// average, in linear colour), so each kid's skin colour from cast.js comes through as it is. Multiplying the
+// tan texture by the skin colour made everyone very dark and orange.
+const SKIN_BRIGHT = 1.0;
+const SKIN_NORM = 'vec3(2.48, 5.38, 11.66)';
 
 let lib = null;
 
@@ -65,7 +69,7 @@ function prepBase(g) {
 
 function makeGradient() {
   // three soft cel bands
-  const d = new Uint8Array([105, 105, 175, 230, 255, 255]);
+  const d = new Uint8Array([150, 150, 195, 235, 255, 255]); // soft shade side, so faces don't go dark
   const t = new THREE.DataTexture(d, d.length, 1, THREE.RedFormat);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -196,7 +200,7 @@ float aaStep(float e, float x) { float w = fwidth(x) * 0.75 + 1e-4; return smoot
 vec3 base = vCol;
 float pid = vPat.x;
 if (pid > 9.5) {
-  if (pid < 10.5) base = texture2D(mapBody, vUv2).rgb * vCol;
+  if (pid < 10.5) base = vCol * mix(vec3(1.0), clamp(texture2D(mapBody, vUv2).rgb * ${SKIN_NORM}, 0.0, 1.5), 0.6);
   else if (pid < 11.5) base = texture2D(mapEye, vUv2).rgb;
   else if (pid < 12.5) base = texture2D(mapHair, vUv2).rgb * vCol;
 } else if (pid > 0.5) {
