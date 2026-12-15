@@ -3,7 +3,7 @@
 // Bots are switched off (botStep does nothing) and kids are placed by hand, so each rule is checked on its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Room } from '../js/shared/room.js';
+import { Room, openRooms } from '../js/shared/room.js';
 import { C, PHASE, F, cleanSettings, huntBoost, maxSpeed } from '../js/shared/config.js';
 
 const DT = 0.05;
@@ -221,4 +221,54 @@ test('people joining and leaving: a newcomer takes over a bot mid-match; a leave
   assert.equal(r.players.filter((p) => !p.bot).length, 1);
   assert.equal(r.players.length, r.settings.players, 'the kid stays, now a bot');
   r.stop();
+});
+
+// "Let anyone join": a lobby with two people in it (the first is the host), the messages each one got
+function lobbyRoom() {
+  const r = new Room('ABCD');
+  r.run = () => {};
+  const got = { 1: [], 2: [] };
+  r.connect(1, (m) => got[1].push(m)); r.connect(2, (m) => got[2].push(m));
+  r.message(1, { t: 'hi', name: 'Riya', char: 0, cid: 'a' });
+  r.message(2, { t: 'hi', name: 'Sam', char: 1, cid: 'b' });
+  const last = (n) => got[n].filter((m) => m.t === 'lobby').at(-1);
+  return { r, last };
+}
+
+test('open to anyone: off by default, only the host can turn it on, everyone hears it', () => {
+  const { r, last } = lobbyRoom();
+  assert.equal(r.open, false);
+  assert.equal(last(2).open, false);
+  r.message(2, { t: 'open', on: true }); // not the host
+  assert.equal(r.open, false);
+  r.message(1, { t: 'open', on: true });
+  assert.equal(r.open, true);
+  assert.equal(last(1).open, true); assert.equal(last(2).open, true);
+  assert.deepEqual({ ...r.liveInfo(), since: 0 }, { players: 2, open: true, lobby: true, max: C.MAX_PLAYERS, host: 'Riya', since: 0 });
+  // the host leaves: Sam becomes host, the room stays open, and Sam can turn it off
+  r.disconnect(1);
+  assert.equal(r.open, true);
+  assert.equal(r.liveInfo().host, 'Sam');
+  r.message(2, { t: 'open', on: false });
+  assert.equal(r.open, false);
+});
+
+test('open to anyone: a started room is no longer listed', () => {
+  const { r } = lobbyRoom();
+  r.broadcast = () => {}; r.sendTo = () => {};
+  r.message(1, { t: 'open', on: true });
+  assert.equal(openRooms([{ room: r.code, ...r.liveInfo() }]).length, 1);
+  r.message(1, { t: 'start' });
+  assert.equal(r.liveInfo().lobby, false);
+  assert.deepEqual(openRooms([{ room: r.code, ...r.liveInfo() }]), []);
+  r.stop();
+});
+
+test('the open list of /live: only open lobbies with a free seat and people in them, newest first, at most 8', () => {
+  const e = (room, o) => ({ room, players: 2, open: true, lobby: true, max: 8, host: 'Riya', since: 1, ...o });
+  assert.deepEqual(openRooms([
+    e('AAAA', { open: false }), e('BBBB', { lobby: false }), e('CCCC', { players: 8 }), e('DDDD', { players: 0 }), e('solo'),
+    e('EEEE', { since: 5, host: '  <b>A very long name indeed</b> ' }), e('FFFF', { since: 9, host: '' }),
+  ]), [{ room: 'FFFF', host: 'Host', players: 2, max: 8 }, { room: 'EEEE', host: 'bA very long nam', players: 2, max: 8 }]);
+  assert.equal(openRooms(Array.from({ length: 12 }, (_, i) => e('ABC' + 'ABCDEFGHJKLM'[i]))).length, 8);
 });

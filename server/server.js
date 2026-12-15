@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { Room, makeCode } from '../js/shared/room.js';
+import { Room, makeCode, openRooms } from '../js/shared/room.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 8080;
@@ -20,9 +20,10 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Cache-Control': 'no-store' }); return res.end('ok'); }
   if (url.pathname === '/live') { // same answer as the Cloudflare Worker's /live, for the Friend's Night hub
     let roomsLive = 0, players = 0;
-    for (const r of rooms.values()) { const n = r.humans().length; if (n) { roomsLive++; players += n; } }
+    const live = [];
+    for (const r of rooms.values()) { const n = r.humans().length; if (n) { roomsLive++; players += n; live.push({ room: r.code, ...r.liveInfo() }); } }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ rooms: roomsLive, players }));
+    return res.end(JSON.stringify({ rooms: roomsLive, players, open: openRooms(live) }));
   }
   let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
   if (rel.includes('..') || !PUBLIC.some((p) => (p.endsWith('/') ? rel.startsWith(p) : rel === p))) { res.writeHead(404); return res.end('Not found'); }

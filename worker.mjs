@@ -2,9 +2,10 @@
 // Durable Object per room (named by its code), which runs the same Room code as server/server.js.
 // The object stays awake only while a room has people in it: an empty room stops its timer and closes.
 // /live tells the Friend's Night hub how many people are playing: each room reports its head count to one
-// small BarafLive object, which adds them up.
+// small BarafLive object, which adds them up. A room whose host turned on "Let anyone join" also reports its
+// host, seat cap and whether it is still in the lobby, and BarafLive lists it under "open" while it has a free seat.
 import { DurableObject } from 'cloudflare:workers';
-import { Room, makeCode } from './js/shared/room.js';
+import { Room, makeCode, openRooms } from './js/shared/room.js';
 
 const LIVE_HEADERS = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
 const LIVE_BEAT_MS = 60_000;   // a room with people in it reports its head count at least this often
@@ -21,7 +22,7 @@ export default {
         try {
           const r = await env.LIVE.get(env.LIVE.idFromName('live')).fetch('https://live/count');
           liveCache = { at: Date.now(), body: await r.text() };
-        } catch { liveCache = { at: Date.now(), body: '{"rooms":0,"players":0}' }; }
+        } catch { liveCache = { at: Date.now(), body: '{"rooms":0,"players":0,"open":[]}' }; }
       }
       return new Response(liveCache.body, { headers: LIVE_HEADERS });
     }
@@ -76,13 +77,16 @@ export class BarafRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  // Tell BarafLive how many people are in this room, when it changes (or every minute, so it isn't dropped).
+  // Tell BarafLive how many people are in this room and whether it is open to anyone, as soon as any of that
+  // changes (someone joins or leaves, the host flips the switch or starts, the host moves on), and every minute
+  // so it isn't dropped. It runs after every message, so a start or a full room stops the listing at once.
   report(beat = false) {
-    const players = this.room ? this.room.humans().length : 0;
-    if (!beat && players === this.reported) return;
-    this.reported = players;
+    const info = this.room ? this.room.liveInfo() : { players: 0 };
+    const body = JSON.stringify({ room: this.code, ...info });
+    if (!beat && body === this.reported) return;
+    this.reported = body;
     const live = this.env.LIVE.get(this.env.LIVE.idFromName('live'));
-    this.ctx.waitUntil(live.fetch('https://live/report', { method: 'POST', body: JSON.stringify({ room: this.code, players }) }).catch(() => {}));
+    this.ctx.waitUntil(live.fetch('https://live/report', { method: 'POST', body }).catch(() => {}));
   }
 
   idleCheck() {
@@ -109,17 +113,21 @@ export class BarafLive extends DurableObject {
       const room = String(m.room || '');
       if (!/^[A-Z]{4}$/.test(room)) return new Response('Bad room', { status: 400 });
       const players = Math.max(0, Math.min(64, Number(m.players) | 0));
-      if (players) await this.ctx.storage.put(room, { players, at: now });
-      else await this.ctx.storage.delete(room);
+      if (players) {
+        const v = { players, at: now };
+        if (m.open === true) Object.assign(v, { open: true, lobby: m.lobby === true, max: Math.max(1, Math.min(64, Number(m.max) | 0)),
+          host: String(m.host || '').slice(0, 40), since: Number(m.since) || now });
+        await this.ctx.storage.put(room, v);
+      } else await this.ctx.storage.delete(room);
       return new Response('ok');
     }
     let rooms = 0, players = 0;
-    const stale = [];
+    const stale = [], live = [];
     for (const [room, v] of await this.ctx.storage.list()) {
       if (!v || now - v.at > LIVE_STALE_MS) stale.push(room);
-      else { rooms++; players += v.players; }
+      else { rooms++; players += v.players; live.push({ room, ...v }); }
     }
     if (stale.length) await this.ctx.storage.delete(stale.slice(0, 128));
-    return Response.json({ rooms, players });
+    return Response.json({ rooms, players, open: openRooms(live) });
   }
 }

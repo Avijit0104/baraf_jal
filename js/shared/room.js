@@ -29,6 +29,8 @@ export class Room {
     this.tickN = 0;
     this.results = null;
     this.created = now();
+    this.open = false;   // the host's "Let anyone join": list this waiting room on the Friends Night hub (off for every new room)
+    this.openedAt = 0;
   }
 
   // ------------------------------------------------------------------ connections
@@ -62,6 +64,7 @@ export class Room {
       case 'set': if (p.id === this.hostId && this.phase === PHASE.LOBBY) { this.settings = cleanSettings({ ...this.settings, ...m.s }); this.sendLobby(); } return;
       case 'start': if (p.id === this.hostId && this.phase === PHASE.LOBBY) this.start(); return;
       case 'again': if (p.id === this.hostId && this.phase === PHASE.END) this.toLobby(); return;
+      case 'open': if (p.id === this.hostId && (this.phase === PHASE.LOBBY || this.phase === PHASE.END)) this.setOpen(m.on === true); return;
       case 'ping': c.send({ t: 'pong', c: m.c }); return;
     }
   }
@@ -122,8 +125,22 @@ export class Room {
   toBot(p) { p.bot = true; p.ai = newBrain(); p.cid = null; }
 
   // ------------------------------------------------------------------ lobby
+  setOpen(on) {
+    if (on && !this.open) this.openedAt = now();
+    this.open = on;
+    this.sendLobby();
+  }
+
+  // What this room tells the Friends Night hub's /live: its head count, and whether it may be listed as open
+  // (the host's switch, still in the lobby, a free seat). worker.mjs sends this to BarafLive; server.js reads it.
+  liveInfo() {
+    const host = this.byId(this.hostId);
+    return { players: this.humans().length, open: this.open, lobby: this.phase === PHASE.LOBBY, max: C.MAX_PLAYERS,
+      host: host && !host.bot ? host.name : '', since: this.openedAt || this.created };
+  }
+
   lobbyMsg() {
-    return { t: 'lobby', code: this.code, host: this.hostId, phase: this.phase, s: this.settings,
+    return { t: 'lobby', code: this.code, host: this.hostId, phase: this.phase, s: this.settings, open: this.open,
       players: this.players.filter((p) => !p.bot || this.phase !== PHASE.LOBBY).map((p) => ({ id: p.id, name: p.name, char: p.char, bot: p.bot })) };
   }
   sendLobby() { this.broadcast(this.lobbyMsg()); }
@@ -441,4 +458,19 @@ export function makeCode(taken) {
     for (let i = 0; i < 4; i++) c += L[(Math.random() * L.length) | 0];
     if (!taken || !taken(c)) return c;
   }
+}
+
+// The "open" list of /live: rooms whose host turned on "Let anyone join", still waiting in the lobby, with a free
+// seat and at least one person in them; newest first, at most 8. Each entry is { room, players, open, lobby, max,
+// host, since } as liveInfo() makes it (plus the room code); the result is what the hub shows.
+export function openRooms(list) {
+  return list
+    .filter((r) => r && r.open === true && r.lobby === true && /^[A-Z]{4}$/.test(r.room) && r.players > 0 && r.players < r.max)
+    .sort((a, b) => (Number(b.since) || 0) - (Number(a.since) || 0))
+    .slice(0, 8)
+    .map((r) => ({ room: r.room, host: plainName(r.host), players: r.players | 0, max: r.max | 0 }));
+}
+function plainName(n) {
+  const s = String(n || '').replace(/[<>&"'`\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  return [...s].slice(0, 16).join('').trim() || 'Host';
 }
