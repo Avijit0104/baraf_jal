@@ -182,7 +182,7 @@ function openConn(c, isSolo) {
   conn.send({ t: 'hi', name: nameOrDefault(), char: myChar, cid: clientId() });
   if (!isSolo) setTimeout(() => { if (conn === c && !myId) { menuMsg('Could not reach the server. Check your internet and try again.'); closeConn(); } }, 8000);
 }
-function closeConn() { if (conn) { const c = conn; conn = null; c.close(); } myId = 0; lobby = null; seen.clear(); }
+function closeConn() { if (conn) { const c = conn; conn = null; c.close(); } myId = 0; lobby = null; seen.clear(); diffSent = false; }
 const seen = new Set();
 
 function leaveAll() {
@@ -217,6 +217,30 @@ function onLobby(m) {
 }
 
 const SEAT_COLORS = ['#ff5d8f', '#ffb703', '#2a9df4', '#43aa8b', '#9b5de5', '#f3722c', '#00bbf9', '#e63946', '#90be6d', '#fb8500'];
+// Bot difficulty (Easy / Medium / Hard): only how fast the bots run. Remembered on this phone; the host's pick
+// is sent to the room once when its lobby first shows, and on every tap.
+const DIFF_HINT = { easy: 'Bots run slower than you', medium: 'Bots run a little slower than you', hard: 'Bots run as fast as you' };
+let diffSent = false;
+function renderDiff(m, host, want) {
+  const level = m.s.bots || 'medium';
+  $('diffrow').classList.toggle('hide', want <= m.players.length); // only real players: difficulty doesn't matter
+  for (const b of $('diff').querySelectorAll('button')) {
+    const on = b.dataset.v === level;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.disabled = !host;
+  }
+  $('diffhint').textContent = DIFF_HINT[level] || '';
+  if (host && !diffSent) {
+    diffSent = true;
+    const mine = store.get('bots', null);
+    if (mine && mine !== level && SETTINGS.bots.options.includes(mine)) conn.send({ t: 'set', s: { bots: mine } });
+  }
+}
+for (const b of $('diff').querySelectorAll('button')) b.onclick = () => {
+  if (!conn || !lobby || lobby.host !== myId) return;
+  store.set('bots', b.dataset.v);
+  conn.send({ t: 'set', s: { bots: b.dataset.v } });
+};
+
 function renderLobby() {
   const m = lobby, host = m.host === myId;
   $('roomhead').classList.toggle('hide', solo);
@@ -233,7 +257,8 @@ function renderLobby() {
   });
   for (let i = m.players.length; i < want; i++) items.push(solo ? seat('bot', '#ffffff2a', '🤖', 'Bot', 'fills the seat') : seat('empty', 'transparent', '?', 'Free seat', 'waiting for a friend'));
   $('plist').innerHTML = items.join('');
-  const sel = Object.entries(SETTINGS).map(([k, s]) => `<label>${{ rounds: 'Rounds', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
+  renderDiff(m, host, want);
+  const sel = Object.entries(SETTINGS).filter(([k]) => k !== 'bots').map(([k, s]) => `<label>${{ rounds: 'Rounds', roundTime: 'Round time', map: 'Map', players: 'Players' }[k]}
     <select data-k="${k}" ${host ? '' : 'disabled'}>${s.options.map((o) => `<option value="${o}" ${o === m.s[k] ? 'selected' : ''}>${s.label(o)}</option>`).join('')}</select></label>`).join('');
   $('settings').innerHTML = sel;
   for (const el of $('settings').querySelectorAll('select')) el.onchange = () => {

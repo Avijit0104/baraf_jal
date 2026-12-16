@@ -365,3 +365,14 @@ input, select { font: inherit; }
 #frostv.on { opacity: 1; animation: frostpulse 1.6s ease-in-out infinite alternate; }
 @keyframes frostpulse { from { opacity: .75; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #frostv.on { animation: none; } }
+
+/* ---------------- bot difficulty (lobby) ---------------- */
+.diffrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.diffrow .dlbl { font-size: 12px; opacity: .9; font-weight: 700; }
+.diffrow .seg { display: flex; flex: 1; min-width: 0; background: #ffffff14; border: 2px solid #ffffff33; border-radius: 12px; padding: 3px; gap: 3px; }
+.diffrow .seg button { flex: 1; min-width: 0; border: 0; border-radius: 9px; padding: 8px 4px; background: transparent; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.diffrow .seg button.on { background: #ffd23f; color: #3a2a00; box-shadow: 0 2px 0 #0003; }
+.diffrow .seg button:disabled { cursor: default; }
+.diffrow .seg button:disabled:not(.on) { opacity: .55; }
+.diffrow small { flex-basis: 100%; font-size: 11px; opacity: .8; }
+.diffrow.hide { display: none; }

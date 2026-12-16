@@ -108,6 +108,16 @@
       <ul id="plist"></ul>
     </div>
     <div class="lcol">
+      <!-- bot difficulty: only the bots' speed; shown while the match will have bots, the host picks -->
+      <div id="diffrow" class="diffrow">
+        <span class="dlbl">Bots</span>
+        <div id="diff" class="seg" role="radiogroup" aria-label="Bot difficulty">
+          <button type="button" data-v="easy" role="radio">😊 Easy</button>
+          <button type="button" data-v="medium" role="radio">🙂 Medium</button>
+          <button type="button" data-v="hard" role="radio">😤 Hard</button>
+        </div>
+        <small id="diffhint"></small>
+      </div>
       <div id="settings"></div>
       <div class="picker small">
         <button id="lprevc" class="round" aria-label="Previous kid">‹</button><div><b id="lcname">Bablu</b><small>Your kid</small></div><button id="lnextc" class="round" aria-label="Next kid">›</button>

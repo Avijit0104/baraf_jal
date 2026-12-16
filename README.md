@@ -12,12 +12,13 @@ Freeze tag (*baraf pani*) in a 3D village, for phones. 4–8 players; bots fill 
 
 ## How to play
 - **Rounds.** A match is 5 rounds (3, 5 or 7 in the lobby) of up to 3 minutes (2, 3 or 4). Every round starts with a 3-2-1, then the **hunter** (glowing red, red ring) counts 3 seconds while everyone else runs. The first hunter is random.
-- **Baraf!** A touch from the hunter turns you to ice. You can't move.
+- **Baraf!** A touch from the hunter turns you to ice. You can't move. Getting close counts: bodies touching or about a hand's reach apart.
 - **Jal!** Stand next to a frozen friend for **1.5 seconds** to melt them. Their name tag fills up green while you do. A melted kid gets a **3-second shield**. Ice also melts by itself after 20 seconds.
 - **3 strikes.** Frozen 3 times in one round = **out**: you watch as a see-through ghost until the round ends. The **first kid out is the next round's hunter**. If nobody went out, the kid frozen most that round hunts next.
 - **Who wins a round:** the hunter, by freezing everyone at once; the runners, by lasting until the round clock runs out.
 - The hunter gets **a little faster as the round goes on** (up to 14% by the end), so the last seconds get tense.
-- **RUN** sprints while your bar lasts. Everyone has the same sprint. The hunter needs about a second after each freeze before the next.
+- **RUN** sprints while your bar lasts. The hunter runs and sprints a little faster than everyone. The hunter needs about a second after each freeze before the next. A kid with a shield has a green 🛡 SHIELD name tag.
+- **Bots: Easy, Medium or Hard**, picked in the waiting room before a match with bots: on Easy the bots run clearly slower than people, on Medium a little slower, on Hard just as fast. It never changes a person's speed.
 
 ### Points
 | | |

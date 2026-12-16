@@ -272,3 +272,123 @@ test('the open list of /live: only open lobbies with a free seat and people in t
   ]), [{ room: 'FFFF', host: 'Host', players: 2, max: 8 }, { room: 'EEEE', host: 'bA very long nam', players: 2, max: 8 }]);
   assert.equal(openRooms(Array.from({ length: 12 }, (_, i) => e('ABC' + 'ABCDEFGHJKLM'[i]))).length, 8);
 });
+
+// ------------------------------------------------------------------ catching online + bot difficulty (2026-12-16)
+import { wasNear } from '../js/shared/room.js';
+import { BOT_SPEED, botSpeed, SETTINGS } from '../js/shared/config.js';
+
+// the same room, with the hunter a person (only people's phones send claims)
+function humanRoom(n = 4, settings = {}) {
+  const x = room(n, settings);
+  x.h.bot = false; x.h.ai = null;
+  return x;
+}
+
+test('a touch freezes from a hand\'s reach (wider than before), not from further away', () => {
+  const { r, runners: [a] } = room();
+  assert.ok(C.TAG_R >= 1.4, 'catching is forgiving');
+  put(a, C.TAG_R + 0.2, 0); r.step(DT);
+  assert.equal(a.ice, false);
+  put(a, C.TAG_R - 0.1, 0); r.step(DT);
+  assert.equal(a.ice, true);
+});
+
+test('a touch the hunter\'s phone saw counts, even if the runner has moved on in the room since', () => {
+  const { r, h, runners: [a] } = humanRoom();
+  put(a, 4, 0);
+  a.hist = [[r.simT - 0.3, 1.5, 0]];   // where the hunter's phone drew them a moment ago
+  r.claim(h, { t: 'tag', id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, true);
+  assert.equal(evs(r, 'freeze').length, 1);
+  assert.equal(h.pts, C.PTS_FREEZE);
+});
+
+test('a claimed touch is checked: too long ago, or never that close, does not freeze', () => {
+  const { r, h, runners: [a] } = humanRoom();
+  put(a, 6, 0);
+  a.hist = [[r.simT - C.REWIND - 0.3, 0.5, 0], [r.simT - 0.2, 5, 0]];
+  r.claim(h, { t: 'tag', id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false);
+});
+
+test('a claim follows the rules: counting, the breath after a freeze, shields, only the hunter, not bots', () => {
+  const { r, h, runners: [a, b] } = humanRoom();
+  put(a, 3, 0); a.hist = [[r.simT, 0.5, 0]];
+  h.countT = 1; r.claim(h, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false, 'counting');
+  h.countT = 0; h.freezeCd = 0.5; r.claim(h, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false, 'breath after a freeze');
+  h.freezeCd = 0; a.safeT = 1; r.claim(h, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false, 'shield');
+  a.safeT = 0; b.bot = false; b.ai = null; r.claim(b, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false, 'only the hunter freezes');
+  h.bot = true; r.claim(h, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, false, 'bots never claim');
+  h.bot = false; r.claim(h, { id: a.id, x: 0, z: 0 });
+  assert.equal(a.ice, true);
+});
+
+test('a claim cannot move the hunter far: a far-off claimed position falls back to the room\'s own', () => {
+  const { r, h, runners: [a] } = humanRoom();
+  put(a, -20, 15); a.hist = [];
+  r.claim(h, { id: a.id, x: -20, z: 15.5 });
+  assert.equal(a.ice, false);
+});
+
+test('wasNear looks at now and the recent past only', () => {
+  const q = { x: 10, z: 0, hist: [[0.5, 0, 0], [1.5, 5, 0]] };
+  assert.equal(wasNear(q, { x: 0, z: 0 }, 1, 0.4), true);
+  assert.equal(wasNear(q, { x: 0, z: 0 }, 1, 0.6), false);
+  assert.equal(wasNear(q, { x: 10, z: 0.5 }, 1, 9), true);
+});
+
+test('difficulty: bots run slower on Easy, a little slower on Medium, as fast as people on Hard', () => {
+  assert.deepEqual(SETTINGS.bots.options, ['easy', 'medium', 'hard']);
+  assert.ok(BOT_SPEED.easy < BOT_SPEED.medium && BOT_SPEED.medium < BOT_SPEED.hard);
+  assert.equal(BOT_SPEED.hard, 1);
+  assert.ok(BOT_SPEED.easy <= 0.85, 'clearly slower');
+  assert.ok(BOT_SPEED.medium >= 0.85 && BOT_SPEED.medium < 1, 'a little slower');
+  const moved = (level, spr) => {
+    const r = new Room('TEST');
+    r.run = () => {}; r.broadcast = () => {}; r.sendTo = () => {};
+    r.settings = cleanSettings({ players: 4, bots: level });
+    r.start();
+    run(r, C.COUNTDOWN + 0.01);
+    const b = r.players.find((p) => !p.hunter);
+    put(b, -25, 5); b.stam = C.STAM_MAX; b.tired = false;
+    Object.assign(b.ai, { think: 99, avoidT: 0, dir: [1, 0], speed: 1, spr, lastPos: null, stuckT: -99 });
+    const x0 = b.x;
+    r.botStep(b, 0.5);
+    return b.x - x0;
+  };
+  for (const spr of [false, true]) {
+    const full = maxSpeed(false, spr, false) * 0.5;
+    assert.ok(Math.abs(moved('hard', spr) - full) < 1e-6, 'hard = full speed');
+    assert.ok(Math.abs(moved('medium', spr) - full * BOT_SPEED.medium) < 1e-6);
+    assert.ok(Math.abs(moved('easy', spr) - full * BOT_SPEED.easy) < 1e-6);
+  }
+});
+
+test('difficulty never slows a person', () => {
+  for (const level of ['easy', 'medium', 'hard']) {
+    const { r, runners: [a] } = room(4, { bots: level });
+    a.bot = false; a.ai = null;
+    put(a, -10, 10);
+    const realNow = Date.now;
+    let fake = 1e6; Date.now = () => fake;
+    a.lastMv = fake;
+    fake += 100;
+    const step = maxSpeed(false, true, false) * 0.1;   // a full sprint for 0.1 s
+    r.move(a, { x: -10 + step, z: 10, ry: 0, spr: true });
+    Date.now = realNow;
+    assert.ok(Math.abs(a.x - (-10 + step)) < 1e-6, level + ': moved the full distance');
+  }
+  assert.equal(botSpeed('nonsense'), 1);
+  assert.equal(cleanSettings({}).bots, 'medium');
+  assert.equal(cleanSettings({ bots: 'superfast' }).bots, 'medium');
+});
+
+test('the hunter is a little faster than runners from the start, so a person can catch', () => {
+  assert.ok(maxSpeed(true, false, false, 1) > maxSpeed(false, false, false));
+  assert.ok(maxSpeed(true, true, false, 1) > maxSpeed(false, true, false));
+});

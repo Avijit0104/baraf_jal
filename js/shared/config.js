@@ -5,9 +5,10 @@ export const C = {
   TICK: 1 / 20,          // simulation / snapshot rate (s)
   PR: 0.38,              // player radius for collisions (m)
   RUN: 4.6,              // normal running speed (m/s)
-  HUNT_RUN: 4.6,         // the hunter starts each round as fast as everyone...
+  HUNT_RUN: 4.85,        // the hunter starts each round a little faster than everyone (so a new player can catch)...
   HUNT_RAMP: 0.14,       // ...and gets up to 14% faster by the end of the round, so the end gets tense
   SPRINT: 6.6,           // sprint speed while the stamina bar lasts
+  HUNT_SPRINT: 6.9,      // the hunter's sprint (before the speed-up)
   STAM_MAX: 100,
   STAM_DRAIN: 26,        // per second while sprinting (about 4 s from full)
   STAM_REGEN: 17,        // per second after STAM_DELAY without sprinting
@@ -17,7 +18,13 @@ export const C = {
   DASH_SPEED: 12.5,
   DASH_TIME: 0.22,
   DASH_CD: 6,
-  TAG_R: 1.0,            // centre-to-centre distance that counts as a touch
+  TAG_R: 1.45,           // centre-to-centre distance that counts as a freeze: bodies overlapping or a hand's reach apart
+  // A freeze you see on your own phone counts. Phones draw other kids a little in the past (network + smoothing),
+  // so the hunter's phone tells the room 'tag' and the room checks it against where the other kid really was
+  // over the last REWIND seconds (see Room.claim).
+  REWIND: 0.6,           // how far back the room looks for a claimed touch (s)
+  CLAIM_EXTRA: 0.35,     // extra reach for a claimed touch (the phone's smoothing between snapshots)
+  CLAIM_SLACK: 2.5,      // the hunter's own position in a claim may be this far ahead of the room's copy (m)
   RESCUE_R: 1.5,         // stand this close to a frozen friend...
   RESCUE_TIME: 1.5,      // ...for this long to melt them ("Jal!")
   COUNTDOWN: 3,          // 3-2-1 before every round, everyone standing still
@@ -42,7 +49,12 @@ export const SETTINGS = {
   roundTime: { options: [120, 180, 240], def: 180, label: (v) => v / 60 + ' min' },
   map: { options: ['day', 'night'], def: 'day', label: (v) => (v === 'day' ? 'Village day' : 'Lantern night') },
   players: { options: [4, 5, 6, 7, 8], def: 6, label: (v) => v + ' players' },
+  bots: { options: ['easy', 'medium', 'hard'], def: 'medium', label: (v) => v[0].toUpperCase() + v.slice(1) },
 };
+
+// Bot difficulty: how fast the bots run compared with real players. Only bots: people always run at full speed.
+export const BOT_SPEED = { easy: 0.8, medium: 0.9, hard: 1 };
+export const botSpeed = (level) => BOT_SPEED[level] || 1;
 
 export const defaultSettings = () => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.def]));
 
@@ -217,7 +229,7 @@ export function blocked(ax, az, bx, bz, mapId, pad = 0.2) {
 export function maxSpeed(isHunter, sprinting, dashing, boost = 1) {
   if (dashing) return C.DASH_SPEED;
   const k = isHunter ? boost : 1;
-  if (sprinting) return C.SPRINT * k;
+  if (sprinting) return (isHunter ? C.HUNT_SPRINT : C.SPRINT) * k;
   return (isHunter ? C.HUNT_RUN : C.RUN) * k;
 }
 export const huntBoost = (roundT, roundTime) => 1 + C.HUNT_RAMP * Math.max(0, Math.min(1, roundT / roundTime));

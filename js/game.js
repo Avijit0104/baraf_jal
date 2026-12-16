@@ -29,13 +29,13 @@ function drawLabel(s, name, mode, extra, n, prog = 0) {
   const { c, t } = s.userData, x = c.getContext('2d');
   x.clearRect(0, 0, 256, 96);
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  if (mode === 'hunt' || mode === 'ice' || mode === 'out') {
-    x.fillStyle = mode === 'hunt' ? '#e63946' : mode === 'ice' ? '#2f7fb8' : '#555b66'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
+  if (mode === 'hunt' || mode === 'ice' || mode === 'out' || mode === 'safe') {
+    x.fillStyle = mode === 'hunt' ? '#e63946' : mode === 'ice' ? '#2f7fb8' : mode === 'safe' ? '#2a9d8f' : '#555b66'; roundRect(x, 38, 4, 180, 38, 14); x.fill();
     if (prog > 0) { // a friend is melting them: the pill fills up
       x.save(); roundRect(x, 38, 4, 180, 38, 14); x.clip();
       x.fillStyle = '#7fe0a0'; x.fillRect(38, 4, 180 * prog / 10, 38); x.restore();
     }
-    x.fillStyle = '#fff'; x.font = 'bold 26px Trebuchet MS, sans-serif'; x.fillText(extra, 128, 24);
+    x.fillStyle = '#fff'; x.font = 'bold 26px Trebuchet MS, sans-serif'; x.fillText(mode === 'safe' ? '🛡 ' + extra : extra, 128, 24);
   }
   x.font = 'bold 28px Trebuchet MS, sans-serif';
   x.lineWidth = 6; x.strokeStyle = '#000a';
@@ -220,6 +220,21 @@ export class Game {
     setTimeout(() => d.remove(), 4000);
   }
 
+  // A touch you see on your screen counts: the other kids are drawn a little in the past, so the hunter's phone
+  // tells the room at once and the room checks it against where they really were (Room.claim). Sent again every
+  // 0.15 s while you stay touching, so a touch the rules stopped for a moment (the breath after a freeze) still
+  // freezes once allowed.
+  claimTouches(myF) {
+    if (this.phase !== PHASE.PLAY || !(myF & F.HUNT) || myF & F.STILL) return;
+    const M = this.me;
+    for (const e of this.ents.values()) {
+      if (e.id === this.myId || !e.buf.length || e.f & (F.HUNT | F.ICE | F.SAFE | F.OUT)) continue;
+      if (Math.hypot(e.x - M.x, e.z - M.z) >= C.TAG_R || this.t < (e.claimT || 0)) continue;
+      e.claimT = this.t + 0.15;
+      this.conn.send({ t: 'tag', id: e.id, x: +M.x.toFixed(3), z: +M.z.toFixed(3) });
+    }
+  }
+
   // ------------------------------------------------------------------ per frame
   frame(dt) {
     this.t += dt;
@@ -310,6 +325,7 @@ export class Game {
       let prog = 0;
       if (isH) { mode = 'hunt'; extra = e.f & F.STILL && this.phase === PHASE.PLAY ? 'COUNTING ' + Math.ceil(e.countT) : 'HUNTER'; }
       else if (out) { mode = 'out'; extra = 'OUT'; }
+      else if (e.f & F.SAFE && this.phase === PHASE.PLAY) { mode = 'safe'; extra = 'SHIELD'; } // just melted: can't be frozen yet
       else if (iced) { mode = 'ice'; prog = Math.round(Math.min(1, e.rescueT / C.RESCUE_TIME) * 10); extra = prog > 0 ? 'MELTING…' : 'FROZEN ' + Math.max(0, Math.ceil(C.MELT - e.iceT)); }
       drawLabel(e.label, e.id === this.myId ? 'You' : e.name, mode, extra, e.n, prog);
       // no name tag right at the camera (it would fill the screen)
@@ -317,6 +333,7 @@ export class Game {
       e.label.visible = (e.id !== this.myId || isH || iced || out) && camD > 3;
     }
     this.world.update(this.t, [], this.camera.position);
+    this.claimTouches(myF);
     this.efx.update(dt);
     // the hunter's ground ring
     const ce = this.ents.get(hunter);

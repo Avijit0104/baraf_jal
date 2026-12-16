@@ -6,7 +6,7 @@
 // hunter turns a kid to ice ("Baraf!"); a friend who stands next to them for 1.5 s melts them ("Jal!").
 // Frozen 3 times in a round = out (a ghost until the round ends), and the first kid out is the next hunter.
 // The hunter wins the round by freezing everyone at once; the runners win by lasting until the round clock ends.
-import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed, huntBoost, cleanSettings, defaultSettings } from './config.js';
+import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed, botSpeed, huntBoost, cleanSettings, defaultSettings } from './config.js';
 import { CAST, BOT_NAMES } from './cast.js';
 import { newBrain, think } from './bots.js';
 
@@ -29,6 +29,7 @@ export class Room {
     this.tickN = 0;
     this.results = null;
     this.created = now();
+    this.simT = 0;       // match clock (s), for the position history used to check claimed touches
     this.open = false;   // the host's "Let anyone join": list this waiting room on the Friends Night hub (off for every new room)
     this.openedAt = 0;
   }
@@ -60,6 +61,7 @@ export class Room {
     switch (m.t) {
       case 'mv': return this.move(p, m);
       case 'act': return this.act(p, m.a);
+      case 'tag': return this.claim(p, m);
       case 'char': if (this.phase === PHASE.LOBBY || this.phase === PHASE.END) { p.char = this.cleanChar(m.c); this.sendLobby(); } return;
       case 'set': if (p.id === this.hostId && this.phase === PHASE.LOBBY) { this.settings = cleanSettings({ ...this.settings, ...m.s }); this.sendLobby(); } return;
       case 'start': if (p.id === this.hostId && this.phase === PHASE.LOBBY) this.start(); return;
@@ -119,7 +121,7 @@ export class Room {
   // what starts fresh every round
   resetRound(p) {
     Object.assign(p, { stam: C.STAM_MAX, stamT: 0, tired: false, spr: false, dashT: 0, dashCd: 0, hunter: false, countT: 0,
-      ice: false, iceT: 0, rescueT: 0, safeT: 0, freezeCd: 0, frozenRound: 0, out: false, vx: 0, vz: 0, sp: 0 });
+      ice: false, iceT: 0, rescueT: 0, safeT: 0, freezeCd: 0, frozenRound: 0, out: false, vx: 0, vz: 0, sp: 0, hist: [] });
   }
 
   toBot(p) { p.bot = true; p.ai = newBrain(); p.cid = null; }
@@ -236,6 +238,22 @@ export class Room {
     if (d > lim + 1.5) this.sendTo(p.id, { t: 'tp', x: p.x, z: p.z, ry: p.ry });
   }
 
+  // The hunter's phone saw a touch on its own screen. m: { id: the other kid, x, z: where this phone had the hunter }.
+  // Every phone draws the others ~0.2-0.4 s in the past (the trip through the server + smoothing), so the room's
+  // own check alone missed touches people clearly saw. The same rules apply (counting, the breath after a freeze,
+  // shields, ice, out); only the distance is checked against where the kid really was over the last REWIND seconds.
+  claim(p, m) {
+    if (p.bot || this.phase !== PHASE.PLAY || !p.hunter || p.countT > 0 || p.freezeCd > 0) return;
+    const q = this.byId(m && m.id);
+    if (!q || !this.freezable(q)) return;
+    const x = +m.x, z = +m.z;
+    const at = isFinite(x) && isFinite(z) && Math.hypot(x - p.x, z - p.z) <= C.CLAIM_SLACK ? { x, z } : p;
+    if (wasNear(q, at, C.TAG_R + C.CLAIM_EXTRA, this.simT - C.REWIND)) this.freeze(p, q);
+  }
+
+  // Can the hunter freeze q right now (rules only, not distance)?
+  freezable(q) { return !q.hunter && !q.out && !q.ice && q.safeT <= 0; }
+
   act(p, a) {
     if (this.phase !== PHASE.PLAY) return;
     if (a === 'dash' && C.DASH_ON && p.hunter && p.dashCd <= 0 && p.countT <= 0) {
@@ -349,6 +367,8 @@ export class Room {
       else if (dt > 0) { p.vx += (vx - p.vx) * 0.5; p.vz += (vz - p.vz) * 0.5; }
       p.sp = Math.hypot(p.vx, p.vz);
     }
+    this.simT += dt;
+    this.record();
     if (!playing) return;
     const h = this.hunter();
     h.huntTime += dt;
@@ -375,11 +395,21 @@ export class Room {
     // the hunter's touch freezes ("Baraf!")
     if (h.countT <= 0 && h.freezeCd <= 0) {
       for (const q of live) {
-        if (q.ice || q.safeT > 0) continue;
+        if (!this.freezable(q)) continue;
         if (dist(h, q) < C.TAG_R) { this.freeze(h, q); if (this.phase !== PHASE.PLAY) return; break; }
       }
     }
     if (this.roundT >= this.settings.roundTime) this.endRound('time');
+  }
+
+  // Where everyone was over the last REWIND seconds (plus a little): [time, x, z], oldest first.
+  record() {
+    const old = this.simT - C.REWIND - 0.2;
+    for (const p of this.players) {
+      const h = p.hist || (p.hist = []);
+      h.push([this.simT, p.x, p.z]);
+      while (h.length && h[0][0] < old) h.shift();
+    }
   }
 
   botStep(p, dt) {
@@ -391,7 +421,8 @@ export class Room {
     const spr = stepStamina(p, r.spr, moving, dt);
     if (!moving) return;
     const L = Math.hypot(r.dir[0], r.dir[1]) || 1;
-    const sp = p.dashT > 0 ? C.DASH_SPEED : maxSpeed(p.hunter, spr, false, this.boost()) * (spr ? 1 : r.speed);
+    // bots run slower on Easy and Medium (the room's "bots" setting); people are never slowed
+    const sp = (p.dashT > 0 ? C.DASH_SPEED : maxSpeed(p.hunter, spr, false, this.boost()) * (spr ? 1 : r.speed)) * botSpeed(this.settings.bots);
     const q = collide({ x: p.x + (r.dir[0] / L) * sp * dt, z: p.z + (r.dir[1] / L) * sp * dt }, map);
     p.x = q.x; p.z = q.z;
     const want = Math.atan2(r.dir[0], r.dir[1]);
@@ -449,6 +480,13 @@ export class Room {
     if (ev.length) m.ev = ev;
     this.broadcast(m);
   }
+}
+
+// Was q within r of the point at, now or at any moment since the time `since` (match clock)?
+export function wasNear(q, at, r, since) {
+  if (Math.hypot(q.x - at.x, q.z - at.z) < r) return true;
+  for (const [t, x, z] of q.hist || []) if (t >= since && Math.hypot(x - at.x, z - at.z) < r) return true;
+  return false;
 }
 
 export function makeCode(taken) {
