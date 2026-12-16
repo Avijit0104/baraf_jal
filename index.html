@@ -170,15 +170,23 @@
 
 <!-- results -->
 <div id="result" class="screen">
-  <div class="panel wide">
-    <h2 id="restitle">Match over</h2>
-    <div id="titles"></div>
-    <table id="restable"></table>
-    <p id="reswins" class="msg"></p>
-    <p class="msg small">Points: +1 every 10 s on your feet, +3 for each friend you melt, +5 for lasting a round. Hunter: +1 a freeze, +10 for freezing everyone.</p>
-    <div class="row">
-      <button id="again" class="btn big">Play again</button>
+  <div id="resfx" aria-hidden="true"></div>
+  <div class="rbox">
+    <div class="rhead">
+      <div><h2 id="restitle">Match over</h2><p id="resnudge"></p></div>
+      <div class="rright"><div id="rbadges"></div><div id="mystats"></div></div>
+    </div>
+    <div class="rmid">
+      <div id="podium"></div>
+      <div class="rside">
+        <div id="titles"></div>
+        <ol id="rest"></ol>
+      </div>
+    </div>
+    <div class="rfoot">
       <button id="tomenu" class="btn ghost">Menu</button>
+      <button id="again" class="btn big again">▶ Play again</button>
+      <p id="waitagain" class="waitpill hide">⏳ The host starts the next game</p>
     </div>
     <p class="credit">Created by Avijit Bose</p>
   </div>

@@ -9,6 +9,7 @@ import { Input } from './input.js';
 import { OnlineConn, LocalConn, clientId } from './net.js';
 import { Game, esc } from './game.js';
 import { sfx } from './audio.js';
+import { renderResults } from './results.js';
 import { view, onViewChange, canFullscreen, isFullscreen, isStandalone, isPhone, enterFullscreen, toggleFullscreen, onFullscreenChange } from './orient.js';
 
 const $ = (id) => document.getElementById(id);
@@ -300,14 +301,13 @@ function endGame() { if (game) { game.dispose(); game = null; } }
 
 function showResults(r) {
   if (!game) return;
-  const rows = r.list.map((p, i) => `<tr class="${p.id === myId ? 'me' : ''}"><td>${i + 1}</td><td>${esc(p.name)}${p.bot ? ' 🤖' : ''}</td><td>${p.timesFrozen}</td><td>${p.thaws}</td><td>${p.freezes}</td><td>${p.huntTime}s</td><td class="sc">${p.score}</td></tr>`);
-  $('restable').innerHTML = '<tr><th>#</th><th>Kid</th><th>Frozen</th><th>Melted</th><th>Froze</th><th>Hunter</th><th>Points</th></tr>' + rows.join('');
-  const me = r.list.findIndex((p) => p.id === myId);
-  $('restitle').textContent = me === 0 ? 'You win!' : me > 0 ? `You came ${me + 1}${['st', 'nd', 'rd'][me] || 'th'}` : 'Match over';
-  $('reswins').textContent = r.wins ? `Rounds won: runners ${r.wins.runners}, hunters ${r.wins.hunter}` : '';
-  $('titles').innerHTML = r.titles.map((t) => { const p = r.list.find((x) => x.id === t.id); return `<div><b>${t.title}</b>${esc(p ? p.name : '')} · ${t.why}</div>`; }).join('');
-  const host = lobby && lobby.host === myId;
-  $('again').classList.toggle('hide', !host);
+  renderResults(r, {
+    myId, host: lobby && lobby.host === myId, store, fx: 'snow',
+    colors: ['#ffffff', '#d8f1ff', '#9fdcff', '#bfe8ff'],
+    badge: r.wins ? `<span class="rb tally" title="Rounds won: runners and hunters">🏃 ${r.wins.runners} : ${r.wins.hunter} ❄️</span>` : '',
+    stats: (p) => [['💧', p.thaws, 'melted'], ['🧊', p.freezes, 'froze'], ['🏁', p.lasted, 'survived']],
+    awards: { 'Ice master': '🧊', 'Rescuer': '💧', 'Never frozen': '🛡️', 'Last one standing': '🏆', 'Snowman': '☃️' },
+  });
   show('result');
 }
 $('again').onclick = () => conn && conn.send({ t: 'again' });

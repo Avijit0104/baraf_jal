@@ -474,12 +474,45 @@ export class Game {
     const sp = el.querySelector('span'); if (sp.textContent !== label) sp.textContent = label;
   }
 
+  // Live scoreboard: the top 3 and you (if you're further down), as rows that slide when places change.
+  // A gold/silver/bronze place badge, the kid's face (glowing red while they're the hunter, icy while frozen, faded when out), short name, big score.
+  // When your score goes up, a green "+3" pops out of your row.
   board(hunter) {
     this.boardT = (this.boardT || 0) - 1;
     if (this.boardT > 0) return;
     this.boardT = 10;
     const rows = [...this.ents.values()].map((e) => ({ e, s: this.liveScore(e.id) })).sort((a, b) => b.s - a.s);
-    $('board').innerHTML = rows.map(({ e, s }, i) => `<div class="${e.id === this.myId ? 'me' : ''} ${e.id === hunter ? 'chic' : ''}"><span>${i + 1}. ${face(e.char)}${e.id === this.myId ? 'You' : esc(e.name)}</span><b>${s}</b></div>`).join('');
+    const meI = rows.findIndex((r) => r.e.id === this.myId);
+    const shown = rows.slice(0, 3).map((r, i) => [r, i]);
+    if (meI >= 3) shown.push([rows[meI], meI]);
+    const B = $('board'), els = this.rowEls || (this.rowEls = new Map()), keep = new Set();
+    B.style.setProperty('--n', shown.length);
+    shown.forEach(([{ e, s }, rank], slot) => {
+      let el = els.get(e.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.innerHTML = `<em></em>${face(e.char)}<span></span><b></b>`;
+        el.style.transform = `translateY(${slot * 100}%)`;
+        B.appendChild(el); els.set(e.id, el);
+      }
+      keep.add(e.id);
+      const me = e.id === this.myId;
+      el.className = `brow${rank < 3 ? ' p' + (rank + 1) : ''}${me ? ' me' : ''}${e.id === hunter ? ' hot' : ''}${e.f & F.ICE ? ' ice' : ''}${e.f & F.OUT ? ' out' : ''}${el.bumpT > performance.now() ? ' bump' : ''}`;
+      el.style.transform = `translateY(${slot * 100}%)`;
+      const [em, sp, b] = [el.querySelector('em'), el.querySelector('span'), el.querySelector('b')];
+      if (em.textContent !== String(rank + 1)) em.textContent = rank + 1;
+      const name = me ? 'You' : e.name;
+      if (sp.textContent !== name) sp.textContent = name;
+      const old = b.textContent === '' ? null : +b.textContent;
+      if (old !== s) {
+        b.textContent = s;
+        if (old !== null && s > old) {
+          el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); el.bumpT = performance.now() + 500;
+          if (me) { const p = document.createElement('i'); p.className = 'pop'; p.textContent = '+' + (s - old); el.appendChild(p); setTimeout(() => p.remove(), 1000); }
+        }
+      }
+    });
+    for (const [id, el] of els) if (!keep.has(id)) { el.remove(); els.delete(id); }
   }
 
   minimap(hunter, myF) {
@@ -529,15 +562,16 @@ export class Game {
     this.world.dispose();
     this.bannerEl.classList.remove('show');
     this.feedEl.innerHTML = '';
+    $('board').innerHTML = ''; if (this.rowEls) this.rowEls.clear();
   }
 }
 
 // a tiny face for the scoreboard: the kid's skin, hair on top and their outfit colour round it
-export function face(ci) {
+export function face(ci, cls = '') {
   const c = CAST[ci]; if (!c) return '';
   const p = c.pieces || {}, main = p.Frock || p.Kameez || p['girl.Kameez'] || p.Tee || [0x888888];
   const h = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
-  return `<i class="face" style="--sk:${h(c.skin)};--hr:${h((c.hairdo && c.hairdo.color) || 0x1f1714)};--ot:${h(main[0])}"></i>`;
+  return `<i class="face${cls ? ' ' + cls : ''}" style="--sk:${h(c.skin)};--hr:${h((c.hairdo && c.hairdo.color) || 0x1f1714)};--ot:${h(main[0])}"></i>`;
 }
 
 export function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
