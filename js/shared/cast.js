@@ -4,7 +4,7 @@
 //   A piece from the other model file is written 'girl.Kameez' (both files share one skeleton).
 // hairdo: the hair made from the kid's own head (js/hair.js): cap 'crop' (boys' short cut) or 'girl'
 //   (lies flat, middle of the head), plaits 1 or 2, pony, ribbon colours. hair: an extra modelled hairstyle on top.
-// Everyday Indian kids: boys in a kurta-pyjama, a school uniform, a tee and knee shorts, a striped tee and half-pant,
+// Everyday Indian kids: boys in a red shirt and dark trousers, a school uniform, a tee and knee shorts, a striped tee and half-pant,
 // a half-sleeve checked shirt; girls in a frock with two plaits and ribbons, a salwar kameez with a dupatta and
 // one long plait, a school pinafore, a kurti and leggings with a ponytail, a frock and a bob. Black hair, skin
 // from fair to light wheatish.
@@ -12,7 +12,7 @@ const HAIR = 0x382920;
 export const CAST = [
   { name: 'Avi', base: 'boy', body: 'Body', skin: 0xecc2a4, brows: 0x140e0b, h: 1.42,
     hairdo: { cap: 'crop', tuft: true, color: HAIR },
-    pieces: { Tee: [0xf4ead2, 0, 'plain'], 'girl.Kameez': [0xf4ead2, 0xe9d8b4, 'stripe', 26], Trousers: [0xfbf8f1, 0, 'plain'] } },
+    pieces: { Tee: [0xc8372d, 0, 'plain'], Collar: [0xc8372d, 0, 'plain'], Trousers: [0x2b3a55, 0, 'plain'], Sneakers: [0xf2f2f2, 0xc8372d, 'plain'] } },
   { name: 'Titun', base: 'girl', body: 'BodySkirt', skin: 0xf6d4bf, brows: 0x140e0b, h: 1.36,
     hairdo: { cap: 'girl', plaits: 2, ribbon: 0xe0203a, color: HAIR },
     pieces: { Tee: [0xff86b0, 0, 'plain'], Frock: [0xff5c93, 0xffe6ef, 'dots', 14] } },
