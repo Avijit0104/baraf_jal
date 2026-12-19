@@ -19,7 +19,7 @@ export const CAST = [
   { name: 'Vombol', base: 'boy', body: 'Body', skin: 0xe2b393, brows: 0x120c09, h: 1.38,
     hairdo: { cap: 'crop', fringe: true, color: HAIR },
     pieces: { Tee: [0x2a7fd4, 0xf4f4f4, 'hstripe', 16], Shorts: [0x8c7650, 0, 'plain'] } },
-  { name: 'Lullu', base: 'girl', body: 'BodySkirt', skin: 0xeabc9f, brows: 0x140e0b, h: 1.4,
+  { name: 'Lullu', base: 'girl', body: 'BodySkirt', skin: 0xeabc9f, brows: 0x140e0b, h: 1.15, // the youngest, about 10
     hairdo: { cap: 'girl', plaits: 1, ribbon: 0x1f8a5b, color: HAIR },
     pieces: { Tee: [0xf3a32a, 0, 'plain'], Kameez: [0xf3a32a, 0xffe1a1, 'dots', 18], Trousers: [0xfff1d9, 0, 'plain'], Dupatta: [0x1f8a5b, 0xb9f0d2, 'stripe', 30] } },
   { name: 'Bisu', base: 'boy', body: 'Body', skin: 0xf3ceb6, brows: 0x140e0b, h: 1.44,
