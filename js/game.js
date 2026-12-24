@@ -8,9 +8,9 @@ import { World } from './world.js';
 import { Fx } from './fx.js';
 import { sfx, buzz } from './audio.js';
 import { view } from './orient.js';
+import { RoomClock, pushSample, sampleAt } from './shared/smooth.js';
 
 const $ = (id) => document.getElementById(id);
-const INTERP = 0.11; // others are drawn this far in the past, between two snapshots
 const lerpA = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
@@ -77,6 +77,8 @@ export class Game {
     this.ents = new Map();
     this.phase = PHASE.COUNT;
     this.snap = null;
+    this.clock = new RoomClock(); // the room's clock, for drawing others smoothly (js/shared/smooth.js)
+    this.at = { x: 0, z: 0, ry: 0, sp: 0 };
     this.t = 0;
     this.scores = new Map();
     for (const p of start.players) this.addEnt(p);
@@ -124,19 +126,25 @@ export class Game {
   }
 
   onSnap(m) {
-    const now = performance.now() / 1000;
+    const local = performance.now() / 1000;
+    const stamped = typeof m.ts === 'number';
+    if (stamped) this.clock.sample(m.ts / 1000, local);
+    const rnow = this.clock.now(local);
+    let late = 0;
     const prevPhase = this.phase;
     this.phase = m.ph;
     this.snap = m;
     for (const a of m.p) {
-      const [id, x, z, ry, sp, f, stam, dcd, n, it, ct, rt] = a;
+      const [id, x, z, ry, sp, f, stam, dcd, n, it, ct, rt, age] = a;
       const e = this.ents.get(id);
       if (!e) continue;
       e.f = f; e.stam = stam; e.dashCd = dcd / 10; e.n = n; e.iceT = it / 10; e.countT = ct / 10; e.rescueT = rt / 10;
-      e.buf.push({ t: now, x: x / 100, z: z / 100, ry: ry / 100, sp: sp / 10 });
-      if (e.buf.length > 8) e.buf.shift();
+      // filed under the moment it was really true (room clock), not when it got here
+      const st = stamped ? (m.ts - (age || 0)) / 1000 : rnow;
+      if (pushSample(e.buf, { t: st, x: x / 100, z: z / 100, ry: ry / 100, sp: sp / 10 }) && id !== this.myId) late = Math.max(late, rnow - st);
       if (!e.seen) { e.seen = true; e.x = x / 100; e.z = z / 100; e.ry = ry / 100; if (id === this.myId) { this.me.x = e.x; this.me.z = e.z; this.me.ry = e.ry; this.input.yaw = e.ry + Math.PI; } }
     }
+    if (late > 0) this.clock.late(late);
     this.boost = (m.hb || 1000) / 1000;
     if (m.s) for (const [id, pts, frozen, freezes, thaws] of m.s) this.scores.set(id, { pts, frozen, freezes, thaws });
     if (m.ev) for (const ev of m.ev) this.onEvent(ev);
@@ -282,14 +290,15 @@ export class Game {
     if (this.input.look || this.input.drag) this.lastLook = this.t;
     if (moving && this.t - this.lastLook > 1.2 && mv.z > 0.3) this.input.yaw = lerpA(this.input.yaw, M.ry + Math.PI, Math.min(1, dt * 0.9 * mv.mag));
     // tell the room where I am (20 times a second)
+    // (a steady 20 a second on any frame rate; c: this phone's clock, so the room knows when each move was true)
     this.sendT -= dt;
     if (this.sendT <= 0 && playing) {
-      this.sendT = C.TICK;
-      this.conn.send({ t: 'mv', x: +M.x.toFixed(3), z: +M.z.toFixed(3), ry: +M.ry.toFixed(3), spr });
+      this.sendT = Math.max(0, this.sendT + C.TICK);
+      this.conn.send({ t: 'mv', x: +M.x.toFixed(3), z: +M.z.toFixed(3), ry: +M.ry.toFixed(3), spr, c: Math.round(performance.now()) });
     }
 
-    // everyone else: drawn slightly in the past, between snapshots
-    const rt = performance.now() / 1000 - INTERP;
+    // everyone else: drawn a short moment in the past, between two real positions (js/shared/smooth.js)
+    const rt = this.clock.now(performance.now() / 1000) - this.clock.delay();
     const hunter = this.hunterId();
     const ended = this.phase === PHASE.END;
     for (const e of this.ents.values()) {
@@ -297,11 +306,9 @@ export class Game {
         e.x = M.x; e.z = M.z; e.ry = M.ry; e.sp = M.dashT > 0 ? 7 : M.sp;
         e.sprint = spr;
       } else if (e.buf.length) {
-        let a = e.buf[0], b = e.buf[e.buf.length - 1];
-        for (let i = 0; i < e.buf.length - 1; i++) if (e.buf[i].t <= rt && e.buf[i + 1].t >= rt) { a = e.buf[i]; b = e.buf[i + 1]; break; }
-        const k = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
-        if (rt > b.t) { e.x = b.x; e.z = b.z; e.ry = b.ry; e.sp = b.sp; }
-        else { e.x = a.x + (b.x - a.x) * k; e.z = a.z + (b.z - a.z) * k; e.ry = lerpA(a.ry, b.ry, k); e.sp = a.sp + (b.sp - a.sp) * k; }
+        const P = this.at;
+        sampleAt(e.buf, rt, P);
+        e.x = P.x; e.z = P.z; e.ry = P.ry; e.sp = P.sp;
         e.sprint = !!(e.f & F.SPRINT);
       }
       const kid = e.kid;

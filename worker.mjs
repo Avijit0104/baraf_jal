@@ -65,16 +65,24 @@ export class BarafRoom extends DurableObject {
     }
     const room = this.room;
     const id = this.nextConn++;
-    room.connect(id, (m) => { try { ws.send(JSON.stringify(m)); } catch { /* closed */ } });
+    // a snapshot goes to everyone in the room: turn it into text once, not once per person
+    room.connect(id, (m) => { try { ws.send(this.encode(m)); } catch { /* closed */ } });
     ws.addEventListener('message', (ev) => {
       if (typeof ev.data !== 'string' || ev.data.length > 4096) return;
-      try { room.message(id, JSON.parse(ev.data)); } catch { /* ignore */ }
-      this.report();
+      let m = null;
+      try { m = JSON.parse(ev.data); room.message(id, m); } catch { /* ignore */ }
+      // moves and pings (20+ a second each) never change the head count, so they skip the live report
+      if (!m || (m.t !== 'mv' && m.t !== 'ping')) this.report();
     });
     const bye = () => { room.disconnect(id); this.report(); };
     ws.addEventListener('close', bye);
     ws.addEventListener('error', bye);
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  encode(m) {
+    if (m !== this.lastMsg) { this.lastMsg = m; this.lastText = JSON.stringify(m); }
+    return this.lastText;
   }
 
   // Tell BarafLive how many people are in this room and whether it is open to anyone, as soon as any of that

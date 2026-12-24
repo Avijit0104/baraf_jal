@@ -9,6 +9,7 @@
 import { C, PHASE, F, MAPS, collide, stepStamina, maxSpeed, botSpeed, huntBoost, cleanSettings, defaultSettings } from './config.js';
 import { CAST, BOT_NAMES } from './cast.js';
 import { newBrain, think } from './bots.js';
+import { stampMove, moveAge } from './smooth.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const now = () => Date.now();
@@ -18,6 +19,7 @@ export class Room {
   constructor(code, { onEmpty } = {}) {
     this.code = code;
     this.onEmpty = onEmpty;
+    this.clock0 = now();         // the room's own clock for snapshot stamps (ms since the room opened)
     this.conns = new Map();      // connId -> { send, pid }
     this.players = [];
     this.nextId = 1;
@@ -88,6 +90,7 @@ export class Room {
       p.bot = false; p.ai = null; p.name = name; p.cid = m.cid;
     }
     c.pid = p.id;
+    p.cOff = null; p.lastC = null; p.mvAt = 0; // a new page has a new clock
     if (!this.hostId || !this.byId(this.hostId) || this.byId(this.hostId).bot) this.hostId = p.id;
     c.send({ t: 'welcome', id: p.id, code: this.code });
     this.sendLobby();
@@ -218,7 +221,11 @@ export class Room {
   move(p, m) {
     if (p.bot || this.phase !== PHASE.PLAY) return;
     const t = now();
-    const el = Math.min(0.5, Math.max(0.03, (t - (p.lastMv || t - 50)) / 1000));
+    // time since this phone's last move: by the phone's own clock when it sends it, so moves that arrive bunched
+    // together still each get their real share of distance (by arrival time they looked too fast and were cut short)
+    stampMove(p, m.c, t);
+    const wall = (t - (p.lastMv || t - 50)) / 1000;
+    const el = Math.min(0.5, Math.max(0.03, p.mvEl !== null ? Math.min(p.mvEl, wall + 0.3) : wall));
     p.lastMv = t;
     const x = +m.x, z = +m.z;
     if (!isFinite(x) || !isFinite(z)) return;
@@ -457,6 +464,7 @@ export class Room {
   }
 
   snapshot() {
+    const t = now();
     const ev = this.events;
     this.events = [];
     const still = this.phase !== PHASE.PLAY;
@@ -472,9 +480,11 @@ export class Room {
       if (p.bot) f |= F.BOT;
       if (p.away) f |= F.AWAY;
       return [p.id, Math.round(p.x * 100), Math.round(p.z * 100), Math.round(p.ry * 100), Math.round(p.sp * 10), f,
-        Math.round(p.stam), Math.round(p.dashCd * 10), p.frozenRound, Math.round(p.iceT * 10), Math.round(p.countT * 10), Math.round(p.rescueT * 10)];
+        Math.round(p.stam), Math.round(p.dashCd * 10), p.frozenRound, Math.round(p.iceT * 10), Math.round(p.countT * 10), Math.round(p.rescueT * 10), moveAge(p, t)];
     });
-    const m = { t: 's', ph: this.phase, pt: Math.round(Math.max(0, this.phaseT || 0) * 10), rd: this.round || 1, of: this.settings.rounds,
+    // ts: the room's clock; with each kid's age (last number above) phones file every position under the moment it
+    // was really true (see js/shared/smooth.js)
+    const m = { t: 's', ts: t - this.clock0, ph: this.phase, pt: Math.round(Math.max(0, this.phaseT || 0) * 10), rd: this.round || 1, of: this.settings.rounds,
       rl: Math.max(0, Math.round((this.settings.roundTime - (this.roundT || 0)) * 10)), hb: Math.round(this.boost() * 1000), p: P };
     if (this.tickN % 5 === 0 || ev.length) m.s = this.players.map((p) => [p.id, p.pts, p.timesFrozen, p.freezes, p.thaws]);
     if (ev.length) m.ev = ev;
